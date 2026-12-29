@@ -1508,3 +1508,8 @@ svg {
     box-shadow: 0 0 60px rgba(0, 0, 0, 0.45);
   }
 }
+
+/* Pasos de la cotización */
+.stepper { display: flex; gap: 6px; margin-bottom: 12px; }
+.step { flex: 1; min-height: 40px; background: none; border: 0; border-bottom: 2px solid var(--border-strong); color: inherit; font: inherit; font-size: 13px; opacity: .6; }
+.step.active { border-bottom-color: var(--accent); opacity: 1; font-weight: 600; }
