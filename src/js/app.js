@@ -308,6 +308,10 @@ if (incomingSync) {
   state.draft.failurePct = state.brand.defaultFailurePct;
   state.draft.pricingMode = state.brand.defaultPricingMode;
   state.draft.profitPct = state.brand.defaultMarkupPct;
+  state.draft.rounding = state.brand.defaultRounding;
+  state.draft.minPrice = state.brand.defaultMinPrice;
+  state.draft.purgeGrams = state.brand.defaultPurgeGrams;
+  state.draft.prepMinutes = state.brand.defaultPrepMinutes;
   persist(true);
   window.history.replaceState(null, '', window.location.pathname);
   setTimeout(() => showToast(`Ajustes sincronizados: ${state.brand.name}`), 350);
@@ -1934,7 +1938,9 @@ function bindEvents() {
           copy.createdAt = new Date().toISOString();
           copy.summary.modelName = `${copy.summary.modelName} (copia)`;
           copy.draft.modelName = copy.summary.modelName;
-          // Una copia es una cotización nueva: usa los precios de hoy
+          // Una copia es una cotización nueva: usa los precios y tarifas de hoy
+          copy.draft.electricityRate = state.brand.defaultElectricityRate;
+          copy.draft.laborRate = state.brand.defaultLaborRate;
           copy.summary = buildSummary(copy.draft, calculateCost(copy.draft, state.printers, state.brand));
           state.quotes.unshift(copy);
           persist(true);
