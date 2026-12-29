@@ -17,7 +17,7 @@ export const DEFAULT_BRAND = {
   showVes: true,
   vesRate: 52.5,
   vesLabel: 'Bs.',
-  vesSource: 'manual', // 'manual' | 'bcv' | 'binance' | 'paralelo'
+  vesSource: 'bcv', // 'manual' | 'bcv' | 'binance' | 'paralelo'
   vesRateUpdatedAt: '',
   defaultElectricityRate: 0.12, // USD per kWh
   defaultLaborRate: 5.0, // USD per hour of active work
