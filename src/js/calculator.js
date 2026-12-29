@@ -149,6 +149,22 @@ export function calculateCost(draft, printers, brand) {
   };
 }
 
+// Cotización ya guardada: respeta el precio en USD que se le dio al cliente.
+// Los bolívares se calculan con la tasa de hoy.
+export function calculateSavedQuote(quote, printers, brand) {
+  const calc = calculateCost(quote.draft, printers, brand);
+  const s = quote.summary || {};
+  if (!Number.isFinite(s.totalPrice) || !Number.isFinite(s.unitPrice)) return calc;
+  return {
+    ...calc,
+    qty: s.qty || calc.qty,
+    unitFinalPrice: s.unitPrice,
+    totalFinalPrice: s.totalPrice,
+    unitFinalVes: s.unitPrice * calc.vesRate,
+    totalFinalVes: s.totalPrice * calc.vesRate,
+  };
+}
+
 export function formatUsd(amount) {
   const n = Number.isFinite(amount) ? amount : 0;
   return `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
