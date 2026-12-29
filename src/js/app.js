@@ -39,6 +39,150 @@ let importStatus = null; // { kind: 'ok'|'warn'|'err', message: string, blocked?
 let isExtracting = false;
 let toastTimer = null;
 let pasteBuffer = '';
+let liveRates = {
+  loading: false,
+  fetchedAt: '',
+  error: '',
+  bcv: null,
+  binance: null,
+  paralelo: null,
+  warnings: [],
+};
+
+const VES_SOURCE_LABELS = {
+  manual: 'Manual',
+  bcv: 'BCV',
+  binance: 'P2P',
+  paralelo: 'Paralelo',
+};
+
+function formatRateTime(iso) {
+  if (!iso) return '';
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+}
+
+function getHeaderRateLabel() {
+  const base = state.brand.vesLabel || 'Bs.';
+  const src = state.brand.vesSource;
+  if (src && src !== 'manual' && VES_SOURCE_LABELS[src]) {
+    return `${base} ${VES_SOURCE_LABELS[src]}`;
+  }
+  return base;
+}
+
+function applySelectedVesSource(source, { silent = false } = {}) {
+  const entry = liveRates[source];
+  if (!entry || !Number.isFinite(Number(entry.rate)) || Number(entry.rate) <= 0) {
+    if (!silent) showToast('Tasa no disponible en este momento');
+    return false;
+  }
+  state.brand.vesRate = Number(entry.rate);
+  state.brand.vesSource = source;
+  state.brand.vesRateUpdatedAt = entry.updatedAt || liveRates.fetchedAt || new Date().toISOString();
+  persist(true);
+  render();
+  if (!silent) {
+    showToast(`Tasa ${VES_SOURCE_LABELS[source] || source}: ${state.brand.vesRate.toFixed(2)}`);
+  }
+  return true;
+}
+
+async function fetchLiveRates({ notify = false, applyActive = true } = {}) {
+  if (liveRates.loading) return;
+  liveRates.loading = true;
+  liveRates.error = '';
+  if (activeSheet === 'rate') renderSheet();
+  else if (activeTab === 'brand') render();
+
+  try {
+    const res = await fetch('/api/rates');
+    const data = await res.json();
+    if (!data?.ok) {
+      throw new Error(data?.message || 'No se pudieron consultar las tasas.');
+    }
+    liveRates.bcv = data.bcv || null;
+    liveRates.binance = data.binance || null;
+    liveRates.paralelo = data.paralelo || null;
+    liveRates.fetchedAt = data.fetchedAt || new Date().toISOString();
+    liveRates.warnings = Array.isArray(data.warnings) ? data.warnings : [];
+
+    const activeSrc = state.brand.vesSource;
+    if (applyActive && activeSrc && activeSrc !== 'manual' && liveRates[activeSrc]) {
+      const nextRate = Number(liveRates[activeSrc].rate);
+      if (Number.isFinite(nextRate) && nextRate > 0) {
+        state.brand.vesRate = nextRate;
+        state.brand.vesRateUpdatedAt = liveRates[activeSrc].updatedAt || liveRates.fetchedAt;
+        persist(true);
+      }
+    }
+    if (notify) {
+      const parts = [];
+      if (liveRates.bcv) parts.push(`BCV ${liveRates.bcv.rate.toFixed(2)}`);
+      if (liveRates.binance) parts.push(`Binance ${liveRates.binance.rate.toFixed(2)}`);
+      showToast(parts.length ? `Tasas actualizadas: ${parts.join(' · ')}` : 'Tasas actualizadas');
+    }
+  } catch (err) {
+    liveRates.error = err?.message || 'Sin conexión para actualizar tasas.';
+    if (notify) showToast(liveRates.error);
+  } finally {
+    liveRates.loading = false;
+    const focusedTag = document.activeElement?.tagName;
+    const isTyping = focusedTag === 'INPUT' || focusedTag === 'TEXTAREA' || focusedTag === 'SELECT';
+    if (activeSheet === 'rate') renderSheet();
+    else if (activeTab === 'brand' && !isTyping) render();
+    else refreshLiveOutputs();
+  }
+}
+
+function renderLiveRatesGrid(compact = false) {
+  const src = state.brand.vesSource || 'manual';
+  const card = (id, title, entry, subOverride = '') => {
+    const active = src === id;
+    const rateTxt = entry ? `${esc(state.brand.vesLabel || 'Bs.')} ${Number(entry.rate).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : liveRates.loading ? 'Cargando...' : 'No disp.';
+    const sub = subOverride || (entry?.updatedAt ? `Act. ${formatRateTime(entry.updatedAt)}` : 'Toca para aplicar');
+    return `
+      <button type="button" class="rate-option ${active ? 'active' : ''}" data-action="apply-rate-source" data-source="${id}" ${!entry ? 'disabled' : ''}>
+        <span class="rate-option-label">${title}</span>
+        <strong class="rate-option-val">${rateTxt}</strong>
+        <span class="rate-option-sub">${esc(sub)}</span>
+      </button>
+    `;
+  };
+  const binanceSub = liveRates.binance
+    ? [
+        liveRates.binance.buy ? `C ${liveRates.binance.buy.toFixed(2)}` : '',
+        liveRates.binance.sell ? `V ${liveRates.binance.sell.toFixed(2)}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
+  return `
+    <div class="rate-options-grid ${compact ? 'compact' : ''}">
+      ${card('bcv', 'BCV Oficial', liveRates.bcv)}
+      ${card('binance', 'Binance P2P', liveRates.binance, binanceSub)}
+    </div>
+    ${
+      liveRates.paralelo
+        ? `<button type="button" class="rate-paralelo-pill ${src === 'paralelo' ? 'active' : ''}" data-action="apply-rate-source" data-source="paralelo">
+            <span>Paralelo ref.</span>
+            <strong>${esc(state.brand.vesLabel || 'Bs.')} ${Number(liveRates.paralelo.rate).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+          </button>`
+        : ''
+    }
+    ${liveRates.error ? `<p class="field-hint" style="color:var(--danger,#f87171);margin:6px 0 0;">${esc(liveRates.error)}</p>` : ''}
+    ${
+      liveRates.warnings?.length
+        ? `<p class="field-hint" style="margin:6px 0 0;">${esc(liveRates.warnings.join(' '))}</p>`
+        : ''
+    }
+  `;
+}
 
 const appRoot = document.getElementById('app');
 
@@ -354,6 +498,8 @@ function refreshLiveOutputs() {
       : `Margen real sobre venta: ${calc.effectiveMarginPct.toFixed(1)}% · ${formatUsd(calc.profitPerHour)}/h de ganancia`
   );
   setText('header-rate-val', Number(state.brand.vesRate || 0).toFixed(2));
+  const rateLbl = document.getElementById('header-rate-label');
+  if (rateLbl) rateLbl.textContent = getHeaderRateLabel();
 }
 
 // ---------- Templates ----------
@@ -371,7 +517,7 @@ function renderHeader() {
         ${
           state.brand.showVes
             ? `<button type="button" class="rate-pill" data-action="open-rate" title="Cambiar tasa del día">
-                <span>${esc(state.brand.vesLabel || 'Bs.')}</span>
+                <span id="header-rate-label">${esc(getHeaderRateLabel())}</span>
                 <strong id="header-rate-val">${Number(state.brand.vesRate || 0).toFixed(2)}</strong>
               </button>`
             : ''
@@ -1117,6 +1263,23 @@ function renderBrandTab() {
         <button type="button" class="switch ${b.showVes ? 'on' : ''}" data-action="toggle-ves" role="switch" aria-checked="${b.showVes}"></button>
       </div>
       <div class="field-grid" style="margin-top:10px;">
+        <div class="field full">
+          <div class="row-between" style="margin-bottom:4px;">
+            <label class="field-label" for="brand-vesSource" style="margin:0;">Referencia automática</label>
+            <button type="button" class="mini-link-btn" data-action="refresh-rates" ${liveRates.loading ? 'disabled' : ''}>
+              ${liveRates.loading ? 'Actualizando...' : 'Actualizar BCV / Binance'}
+            </button>
+          </div>
+          <select id="brand-vesSource" class="select" data-brand="vesSource">
+            <option value="manual" ${(b.vesSource || 'manual') === 'manual' ? 'selected' : ''}>Manual (tú defines la tasa)</option>
+            <option value="bcv" ${b.vesSource === 'bcv' ? 'selected' : ''}>BCV Oficial (automática)</option>
+            <option value="binance" ${b.vesSource === 'binance' ? 'selected' : ''}>Binance P2P USDT/VES (automática)</option>
+            <option value="paralelo" ${b.vesSource === 'paralelo' ? 'selected' : ''}>Paralelo (referencia automática)</option>
+          </select>
+        </div>
+        <div class="field full">
+          ${renderLiveRatesGrid(true)}
+        </div>
         <div class="field">
           <label class="field-label" for="brand-vesRate">Tasa del día (por $1)</label>
           <input id="brand-vesRate" class="input num" type="number" min="0" step="0.01" value="${esc(b.vesRate)}" data-brand="vesRate" data-num="true" />
@@ -1322,16 +1485,27 @@ function renderSheet() {
       </div>
     `;
   } else if (activeSheet === 'rate') {
+    const activeSrcLabel = VES_SOURCE_LABELS[state.brand.vesSource || 'manual'] || 'Manual';
+    const updatedHint = state.brand.vesRateUpdatedAt
+      ? `Última actualización: ${formatRateTime(state.brand.vesRateUpdatedAt)}`
+      : 'Toca BCV o Binance para usar la tasa del día.';
     content = `
       <div class="sheet-header">
         <h3 class="sheet-title">Tasa del día (USD → ${esc(state.brand.vesLabel || 'Bs.')})</h3>
         <button type="button" class="icon-btn" data-action="close-sheet" aria-label="Cerrar">${ICONS.close}</button>
       </div>
-      <form id="rate-form" class="field">
-        <label class="field-label" for="quick-ves-rate">¿A cuánto está el dólar hoy?</label>
+      <div class="row-between" style="margin-bottom:8px;">
+        <span class="field-hint" style="margin:0;">Activa: <strong>${esc(activeSrcLabel)}</strong> · ${esc(updatedHint)}</span>
+        <button type="button" class="mini-link-btn" data-action="refresh-rates" ${liveRates.loading ? 'disabled' : ''}>
+          ${liveRates.loading ? 'Consultando...' : 'Actualizar'}
+        </button>
+      </div>
+      ${renderLiveRatesGrid(false)}
+      <form id="rate-form" class="field" style="margin-top:12px;">
+        <label class="field-label" for="quick-ves-rate">O escribe una tasa manual</label>
         <input id="quick-ves-rate" class="input num" type="number" step="0.01" min="0" value="${esc(state.brand.vesRate)}" style="font-size:22px;text-align:center;min-height:54px;" />
         <p class="field-hint">Se actualiza al instante en todos tus presupuestos e historial.</p>
-        <button type="submit" class="btn btn-primary btn-full" style="margin-top:8px;">Guardar tasa</button>
+        <button type="submit" class="btn btn-primary btn-full" style="margin-top:8px;">Guardar tasa manual</button>
       </form>
     `;
   } else if (activeSheet === 'filament') {
@@ -1746,7 +1920,22 @@ function bindEvents() {
         const tg = document.querySelector('.brand-tagline');
         if (tg) tg.textContent = state.brand.tagline || '';
       }
-      if (key === 'vesRate' || key === 'vesLabel') {
+      if (key === 'vesRate') {
+        state.brand.vesSource = 'manual';
+        const sel = document.getElementById('brand-vesSource');
+        if (sel) sel.value = 'manual';
+      }
+      if (key === 'vesSource' && el.value !== 'manual') {
+        if (liveRates[el.value]) {
+          state.brand.vesRate = Number(liveRates[el.value].rate);
+          state.brand.vesRateUpdatedAt = liveRates[el.value].updatedAt || liveRates.fetchedAt || new Date().toISOString();
+          const rateInput = document.getElementById('brand-vesRate');
+          if (rateInput) rateInput.value = state.brand.vesRate;
+        } else {
+          fetchLiveRates({ notify: true, applyActive: true });
+        }
+      }
+      if (key === 'vesRate' || key === 'vesLabel' || key === 'vesSource') {
         refreshLiveOutputs();
       }
       if (BASE_FIELDS[key]) state.draft[BASE_FIELDS[key]] = state.brand[key];
@@ -1841,6 +2030,14 @@ function bindEvents() {
       if (act === 'open-rate') {
         activeSheet = 'rate';
         renderSheet();
+        if (!liveRates.bcv && !liveRates.binance && !liveRates.loading) {
+          fetchLiveRates({ applyActive: true });
+        }
+      } else if (act === 'refresh-rates') {
+        fetchLiveRates({ notify: true, applyActive: true });
+      } else if (act === 'apply-rate-source') {
+        const src = btn.dataset.source;
+        if (src) applySelectedVesSource(src);
       } else if (act === 'open-breakdown') {
         activeSheet = 'breakdown';
         renderSheet();
@@ -2032,6 +2229,14 @@ function bindSheetEvents(backdrop) {
       if (act === 'close-sheet') {
         activeSheet = null;
         renderSheet();
+      } else if (act === 'refresh-rates') {
+        fetchLiveRates({ notify: true, applyActive: true });
+      } else if (act === 'apply-rate-source') {
+        const src = btn.dataset.source;
+        if (src && applySelectedVesSource(src)) {
+          activeSheet = null;
+          renderSheet();
+        }
       } else if (act === 'save-quote') {
         saveCurrentQuote();
       } else if (act === 'wa-client') {
@@ -2054,10 +2259,12 @@ function bindSheetEvents(backdrop) {
       const val = parseFloat(backdrop.querySelector('#quick-ves-rate').value);
       if (Number.isFinite(val) && val >= 0) {
         state.brand.vesRate = val;
+        state.brand.vesSource = 'manual';
+        state.brand.vesRateUpdatedAt = new Date().toISOString();
         persist(true);
         activeSheet = null;
         render();
-        showToast(`Tasa actualizada a ${val.toFixed(2)}`);
+        showToast(`Tasa manual: ${val.toFixed(2)}`);
       }
     });
   }
@@ -2109,6 +2316,9 @@ function bindSheetEvents(backdrop) {
 
 // ---------- Boot ----------
 render();
+if (state.brand.showVes) {
+  fetchLiveRates({ applyActive: true });
+}
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
