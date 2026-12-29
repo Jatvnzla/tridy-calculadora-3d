@@ -1,8 +1,21 @@
 import { defineConfig } from 'vite';
 import { extractModelFromUrl } from './src/js/extractCore.js';
+import { fetchExchangeRates } from './src/js/ratesCore.js';
 
 function localExtractMiddleware() {
   const attach = (middlewares) => {
+    middlewares.use('/api/rates', async (_req, res) => {
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      try {
+        const result = await fetchExchangeRates();
+        res.statusCode = result.ok ? 200 : 502;
+        res.end(JSON.stringify(result));
+      } catch (err) {
+        res.statusCode = 502;
+        res.end(JSON.stringify({ ok: false, message: err?.message || 'Error consultando las tasas.' }));
+      }
+    });
+
     middlewares.use('/api/extract', async (req, res) => {
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       try {
