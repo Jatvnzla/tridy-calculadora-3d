@@ -11,6 +11,7 @@ import {
 } from './store.js';
 import {
   calculateCost,
+  calculateSavedQuote,
   getPrinterHourlyRates,
   formatUsd,
   formatVes,
@@ -22,12 +23,15 @@ import { ICONS } from './icons.js';
 
 // ---------- State ----------
 const state = loadState();
+state.draft.electricityRate = state.brand.defaultElectricityRate;
+state.draft.laborRate = state.brand.defaultLaborRate;
 let activeTab = 'calc'; // 'calc' | 'history' | 'catalog' | 'brand'
 let importMode = 'link'; // 'link' | 'file' | 'paste'
 let catalogTab = 'filaments'; // 'filaments' | 'printers'
 let historyFilter = 'todas';
 let historySearch = '';
-let openAccordions = { machine: true, extras: false, pricing: true };
+let openAccordions = { extras: false, priceAdv: false };
+let calcStep = 1; // 1 entrada · 2 revisión · 3 precio
 let activeSheet = null; // null | 'breakdown' | 'rate' | 'filament' | 'printer'
 let editingCatalogItem = null;
 let extractedModel = null; // latest result from /api/extract
@@ -188,6 +192,8 @@ function resetDraft() {
     profitPct: b.defaultMarkupPct,
     rounding: b.defaultRounding,
     minPrice: b.defaultMinPrice,
+    purgeGrams: b.defaultPurgeGrams,
+    prepMinutes: b.defaultPrepMinutes,
     filaments: [
       {
         id: uid('fl'),
@@ -202,9 +208,45 @@ function resetDraft() {
   extractedModel = null;
   importStatus = null;
   pasteBuffer = '';
+  calcStep = 1;
   persist(true);
   render();
   showToast('Nueva cotización lista');
+}
+
+function buildSummary(draft, calc) {
+  return {
+    modelName: draft.modelName || 'Impresión 3D personalizada',
+    clientName: draft.clientName || '',
+    coverUrl: draft.coverUrl || '',
+    qty: calc.qty,
+    grams: calc.totalGrams,
+    hours: calc.totalHours,
+    totalPrice: calc.totalFinalPrice,
+    totalVes: calc.totalFinalVes,
+    unitPrice: calc.unitFinalPrice,
+    baseCost: calc.totalBaseCost,
+    profit: calc.totalProfit,
+    marginPct: calc.effectiveMarginPct,
+    vesRate: calc.vesRate,
+  };
+}
+
+const BASE_FIELDS = {
+  defaultElectricityRate: 'electricityRate',
+  defaultLaborRate: 'laborRate',
+  defaultFailurePct: 'failurePct',
+  defaultMarkupPct: 'profitPct',
+  defaultRounding: 'rounding',
+  defaultMinPrice: 'minPrice',
+  defaultPurgeGrams: 'purgeGrams',
+  defaultPrepMinutes: 'prepMinutes',
+};
+
+// Las tarifas ya no se ven al cotizar: siempre salen de Ajustes
+function syncHiddenRates() {
+  state.draft.electricityRate = state.brand.defaultElectricityRate;
+  state.draft.laborRate = state.brand.defaultLaborRate;
 }
 
 function saveCurrentQuote() {
@@ -217,21 +259,7 @@ function saveCurrentQuote() {
     createdAt: existingIdx >= 0 ? state.quotes[existingIdx].createdAt : now,
     updatedAt: now,
     draft: JSON.parse(JSON.stringify({ ...state.draft, id: existingIdx >= 0 ? state.draft.id : '' })),
-    summary: {
-      modelName: state.draft.modelName || 'Impresión 3D personalizada',
-      clientName: state.draft.clientName || '',
-      coverUrl: state.draft.coverUrl || '',
-      qty: calc.qty,
-      grams: calc.totalGrams,
-      hours: calc.totalHours,
-      totalPrice: calc.totalFinalPrice,
-      totalVes: calc.totalFinalVes,
-      unitPrice: calc.unitFinalPrice,
-      baseCost: calc.totalBaseCost,
-      profit: calc.totalProfit,
-      marginPct: calc.effectiveMarginPct,
-      vesRate: calc.vesRate,
-    },
+    summary: buildSummary(state.draft, calc),
   };
   record.draft.id = record.id;
   state.draft.id = record.id;
@@ -502,9 +530,15 @@ function renderCalculatorTab() {
   ];
 
   return `
-    ${renderImportCard()}
-
-    <!-- Pieza y Cantidad -->
+    <nav class="stepper" aria-label="Pasos de la cotización">
+  ${['Entrada', 'Revisión', 'Precio'].map((label, i) => `<button type="button" class="step ${calcStep === i + 1 ? 'active' : ''}" data-step="${i + 1}" ${calcStep === i + 1 ? 'aria-current="step"' : ''}>${i + 1}. ${label}</button>`).join('')}
+</nav>
+    ${calcStep === 1 ? `
+      ${renderImportCard()}
+      <button type="button" class="btn btn-ghost btn-full" data-step="2">Llenar a mano</button>
+    ` : ''}
+    ${calcStep === 2 ? `
+      <!-- Pieza y Cantidad -->
     <section class="card">
       <div class="card-header">
         <div class="card-title-group">
@@ -532,13 +566,7 @@ function renderCalculatorTab() {
             <span class="input-adorn right">u.</span>
           </div>
         </div>
-        <div class="field">
-          <label class="field-label" for="draft-discountPct">Descuento lote</label>
-          <div class="input-wrap">
-            <input id="draft-discountPct" class="input num" type="number" min="0" max="90" step="1" value="${esc(d.discountPct)}" data-field="discountPct" data-num="true" />
-            <span class="input-adorn right">%</span>
-          </div>
-        </div>
+        
       </div>
     </section>
 
@@ -616,34 +644,11 @@ function renderCalculatorTab() {
             <span class="input-adorn right">m</span>
           </div>
         </div>
-        <div class="field">
-          <label class="field-label" for="draft-purgeGrams">Purga/Sop.</label>
-          <div class="input-wrap">
-            <input id="draft-purgeGrams" class="input num" type="number" min="0" step="0.5" value="${esc(d.purgeGrams)}" data-field="purgeGrams" data-num="true" />
-            <span class="input-adorn right">g</span>
-          </div>
-        </div>
+        
       </div>
     </section>
 
-    <!-- Impresora, Electricidad y Mano de Obra (Accordion) -->
-    <section class="card accordion-card ${openAccordions.machine ? 'open' : ''}">
-      <button type="button" class="accordion-trigger" data-toggle="machine">
-        <div class="card-title-group">
-          <span class="card-icon">${ICONS.printer}</span>
-          <div>
-            <h2 class="card-title">Máquina, luz y mano de obra</h2>
-            <span class="card-sub">${esc(calc.printer?.name || 'Impresora')} · ${d.prepMinutes || 0} min trabajo</span>
-          </div>
-        </div>
-        <div class="accordion-right">
-          <span class="card-meta-pill" id="pill-machine">${formatUsd(calc.machineCost + calc.laborCost)}</span>
-          <span class="accordion-chevron">${ICONS.chevronDown}</span>
-        </div>
-      </button>
-      <div class="accordion-body">
-        <div class="field-grid">
-          <div class="field full">
+    <section class="card"><div class="field-grid"><div class="field full">
             <label class="field-label" for="draft-printerId">Perfil de impresora</label>
             <select id="draft-printerId" class="select" data-field="printerId">
               ${state.printers
@@ -656,56 +661,41 @@ function renderCalculatorTab() {
             <span class="field-hint" id="printer-rate-readout">
               ${formatUsd(calc.rates.totalPerHr)}/h (luz ${formatUsd(calc.rates.electricityPerHr)} + desg. ${formatUsd(calc.rates.depreciationPerHr)} + mant. ${formatUsd(calc.rates.maintenancePerHr)})
             </span>
+          </div></div></section>
+      <!-- Extras y Riesgo (Accordion) -->
+    <section class="card accordion-card ${openAccordions.extras ? 'open' : ''}">
+      <button type="button" class="accordion-trigger" data-toggle="extras">
+        <div class="card-title-group">
+          <span class="card-icon">${ICONS.scale}</span>
+          <div>
+            <h2 class="card-title">Ajustes avanzados</h2>
+            <span class="card-sub">Purga, preparación, extras y fallos</span>
           </div>
-          <div class="field">
-            <label class="field-label" for="draft-electricityRate">Tarifa luz ($/kWh)</label>
-            <div class="input-wrap prefix">
-              <span class="input-adorn left">$</span>
-              <input id="draft-electricityRate" class="input num" type="number" min="0" step="0.01" value="${esc(d.electricityRate)}" data-field="electricityRate" data-num="true" />
-            </div>
+        </div>
+        <div class="accordion-right">
+          <span class="accordion-chevron">${ICONS.chevronDown}</span>
+        </div>
+      </button>
+      <div class="accordion-body">
+        <div class="field-grid"><div class="field">
+          <label class="field-label" for="draft-purgeGrams">Purga/Sop.</label>
+          <div class="input-wrap">
+            <input id="draft-purgeGrams" class="input num" type="number" min="0" step="0.5" value="${esc(d.purgeGrams)}" data-field="purgeGrams" data-num="true" />
+            <span class="input-adorn right">g</span>
           </div>
-          <div class="field">
+        </div><div class="field">
             <label class="field-label" for="draft-prepMinutes">Tu tiempo activo</label>
             <div class="input-wrap">
               <input id="draft-prepMinutes" class="input num" type="number" min="0" step="5" value="${esc(d.prepMinutes)}" data-field="prepMinutes" data-num="true" />
               <span class="input-adorn right">min</span>
             </div>
-          </div>
-          <div class="field">
-            <label class="field-label" for="draft-laborRate">Tarifa mano obra</label>
-            <div class="input-wrap prefix">
-              <span class="input-adorn left">$</span>
-              <input id="draft-laborRate" class="input num" type="number" min="0" step="0.5" value="${esc(d.laborRate)}" data-field="laborRate" data-num="true" />
-            </div>
-          </div>
-          <div class="field">
+          </div><div class="field">
             <label class="field-label" for="draft-flatPostProcess">Post-proceso fijo</label>
             <div class="input-wrap prefix">
               <span class="input-adorn left">$</span>
               <input id="draft-flatPostProcess" class="input num" type="number" min="0" step="0.25" value="${esc(d.flatPostProcess)}" data-field="flatPostProcess" data-num="true" />
             </div>
           </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Extras y Riesgo (Accordion) -->
-    <section class="card accordion-card ${openAccordions.extras ? 'open' : ''}">
-      <button type="button" class="accordion-trigger" data-toggle="extras">
-        <div class="card-title-group">
-          <span class="card-icon">${ICONS.scale}</span>
-          <div>
-            <h2 class="card-title">Extras, empaque y riesgo</h2>
-            <span class="card-sub">Imanes, argollas, caja y margen de fallos</span>
-          </div>
-        </div>
-        <div class="accordion-right">
-          <span class="card-meta-pill" id="pill-extras">${formatUsd(calc.extrasCost + calc.riskCost)}</span>
-          <span class="accordion-chevron">${ICONS.chevronDown}</span>
-        </div>
-      </button>
-      <div class="accordion-body">
-        <div class="field-grid">
           <div class="field">
             <label class="field-label" for="draft-failurePct">Reserva fallo / merma</label>
             <div class="input-wrap">
@@ -728,22 +718,19 @@ function renderCalculatorTab() {
       </div>
     </section>
 
-    <!-- Precio y Ganancia (Accordion) -->
-    <section class="card accordion-card ${openAccordions.pricing ? 'open' : ''}">
-      <button type="button" class="accordion-trigger" data-toggle="pricing">
-        <div class="card-title-group">
-          <span class="card-icon">${ICONS.spark}</span>
-          <div>
-            <h2 class="card-title">Margen y precio de venta</h2>
-            <span class="card-sub">${d.pricingMode === 'margin' ? 'Margen real sobre venta' : 'Markup sobre costo'}</span>
+    
+    ` : ''}
+    ${calcStep === 3 ? `
+      <section class="card"><div class="field-grid"><div class="field">
+          <label class="field-label" for="draft-discountPct">Descuento lote</label>
+          <div class="input-wrap">
+            <input id="draft-discountPct" class="input num" type="number" min="0" max="90" step="1" value="${esc(d.discountPct)}" data-field="discountPct" data-num="true" />
+            <span class="input-adorn right">%</span>
           </div>
-        </div>
-        <div class="accordion-right">
-          <span class="card-meta-pill" id="pill-pricing">${calc.effectiveMarginPct.toFixed(0)}% margen</span>
-          <span class="accordion-chevron">${ICONS.chevronDown}</span>
-        </div>
-      </button>
-      <div class="accordion-body">
+        </div></div></section>
+      <!-- Precio y Ganancia (Accordion) -->
+    <section class="card">
+      <div>
         <div class="segmented" style="margin-bottom:12px;">
           <button type="button" class="seg-btn ${d.pricingMode !== 'margin' ? 'active' : ''}" data-pricing-mode="markup">
             Markup (% sobre costo)
@@ -784,7 +771,18 @@ function renderCalculatorTab() {
               <span class="input-adorn right">%</span>
             </div>
           </div>
-          <div class="field">
+          
+          
+        </div>
+      </div>
+    </section>
+  
+      <section class="card accordion-card ${openAccordions.priceAdv ? 'open' : ''}">
+  <button type="button" class="accordion-trigger" data-toggle="priceAdv">
+    <h2 class="card-title">Ajustes avanzados</h2>
+    <span class="accordion-chevron">${ICONS.chevronDown}</span>
+  </button>
+  <div class="accordion-body"><div class="field-grid"><div class="field">
             <label class="field-label" for="draft-rounding">Redondeo hacia arriba</label>
             <select id="draft-rounding" class="select" data-field="rounding">
               <option value="none" ${d.rounding === 'none' ? 'selected' : ''}>Exacto ($0.01)</option>
@@ -792,17 +790,16 @@ function renderCalculatorTab() {
               <option value="1" ${d.rounding === '1' ? 'selected' : ''}>Dólar entero ($1)</option>
               <option value="5" ${d.rounding === '5' ? 'selected' : ''}>Múltiplo de $5</option>
             </select>
-          </div>
-          <div class="field full">
+          </div><div class="field full">
             <label class="field-label" for="draft-minPrice">Precio mínimo por pieza (USD)</label>
             <div class="input-wrap prefix">
               <span class="input-adorn left">$</span>
               <input id="draft-minPrice" class="input num" type="number" min="0" step="0.5" value="${esc(d.minPrice)}" data-field="minPrice" data-num="true" />
             </div>
-          </div>
-        </div>
-      </div>
-    </section>
+          </div></div></div>
+</section>
+      <button type="button" class="btn btn-ghost btn-full" data-action="save-quote">Guardar cotización</button>
+    ` : ''}
   `;
 }
 
@@ -825,9 +822,10 @@ function renderSummaryBar() {
         <button type="button" class="icon-btn" data-action="open-breakdown" title="Ver desglose completo" aria-label="Ver desglose">
           ${ICONS.chevronUp}
         </button>
-        <button type="button" class="btn-wa" data-action="quick-whatsapp">
+        ${calcStep > 1 ? `<button type="button" class="btn btn-ghost btn-sm" data-step="${calcStep - 1}">Atrás</button>` : ''}
+        ${calcStep < 3 ? `<button type="button" class="btn btn-primary btn-sm" data-step="${calcStep + 1}">Siguiente</button>` : `<button type="button" class="btn-wa" data-action="quick-whatsapp">
           ${ICONS.whatsapp}<span>Cotizar</span>
-        </button>
+        </button>`}
       </div>
     </div>
   `;
@@ -1151,6 +1149,24 @@ function renderBrandTab() {
           <input id="brand-defaultFailurePct" class="input num" type="number" min="0" step="1" value="${esc(b.defaultFailurePct)}" data-brand="defaultFailurePct" data-num="true" />
         </div>
         <div class="field">
+          <label class="field-label" for="brand-defaultRounding">Redondeo</label>
+          <select id="brand-defaultRounding" class="select" data-brand="defaultRounding">
+            ${[['none', 'Exacto'], ['0.5', '$0.50'], ['1', '$1'], ['5', '$5']].map(([v, l]) => `<option value="${v}" ${b.defaultRounding === v ? 'selected' : ''}>${l}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label class="field-label" for="brand-defaultMinPrice">Precio mínimo ($)</label>
+          <input id="brand-defaultMinPrice" class="input num" type="number" min="0" step="0.5" value="${esc(b.defaultMinPrice)}" data-brand="defaultMinPrice" data-num="true" />
+        </div>
+        <div class="field">
+          <label class="field-label" for="brand-defaultPurgeGrams">Purga (g)</label>
+          <input id="brand-defaultPurgeGrams" class="input num" type="number" min="0" step="0.5" value="${esc(b.defaultPurgeGrams)}" data-brand="defaultPurgeGrams" data-num="true" />
+        </div>
+        <div class="field">
+          <label class="field-label" for="brand-defaultPrepMinutes">Preparación (min)</label>
+          <input id="brand-defaultPrepMinutes" class="input num" type="number" min="0" step="5" value="${esc(b.defaultPrepMinutes)}" data-brand="defaultPrepMinutes" data-num="true" />
+        </div>
+        <div class="field">
           <label class="field-label" for="brand-defaultMarkupPct">Ganancia inicial (%)</label>
           <input id="brand-defaultMarkupPct" class="input num" type="number" min="0" step="5" value="${esc(b.defaultMarkupPct)}" data-brand="defaultMarkupPct" data-num="true" />
         </div>
@@ -1195,7 +1211,7 @@ function renderBottomNav() {
     { id: 'calc', label: 'Calcular', icon: ICONS.calc },
     { id: 'history', label: 'Historial', icon: ICONS.history },
     { id: 'catalog', label: 'Catálogo', icon: ICONS.spool },
-    { id: 'brand', label: 'Marca', icon: ICONS.palette },
+    { id: 'brand', label: 'Ajustes', icon: ICONS.palette },
   ];
   return `
     <nav class="bottom-nav" aria-label="Navegación principal">
@@ -1608,6 +1624,15 @@ function bindEvents() {
     });
   }
 
+  // Pasos de la cotización
+  appRoot.querySelectorAll('[data-step]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      calcStep = Number(btn.dataset.step);
+      render();
+      window.scrollTo(0, 0);
+    });
+  });
+
   // Accordions
   appRoot.querySelectorAll('[data-toggle]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1720,6 +1745,7 @@ function bindEvents() {
       if (key === 'vesRate' || key === 'vesLabel') {
         refreshLiveOutputs();
       }
+      if (BASE_FIELDS[key]) state.draft[BASE_FIELDS[key]] = state.brand[key];
       persist();
     });
   });
@@ -1762,6 +1788,7 @@ function bindEvents() {
         if (Array.isArray(parsed.filaments) && parsed.filaments.length) state.filaments = parsed.filaments;
         if (Array.isArray(parsed.printers) && parsed.printers.length) state.printers = parsed.printers;
         if (Array.isArray(parsed.quotes)) state.quotes = parsed.quotes;
+        syncHiddenRates();
         persist(true);
         render();
         showToast('Respaldo importado con éxito');
@@ -1882,12 +1909,17 @@ function bindEvents() {
           persist(true);
           render();
         }
+      } else if (act === 'save-quote') {
+        saveCurrentQuote();
+        render();
       } else if (act === 'load-quote') {
         const qt = state.quotes.find((x) => x.id === id);
         if (qt?.draft) {
           state.draft = JSON.parse(JSON.stringify(qt.draft));
           extractedModel = null;
           importStatus = null;
+          syncHiddenRates();
+          calcStep = 2;
           activeTab = 'calc';
           render();
           showToast('Cotización cargada');
@@ -1902,6 +1934,8 @@ function bindEvents() {
           copy.createdAt = new Date().toISOString();
           copy.summary.modelName = `${copy.summary.modelName} (copia)`;
           copy.draft.modelName = copy.summary.modelName;
+          // Una copia es una cotización nueva: usa los precios de hoy
+          copy.summary = buildSummary(copy.draft, calculateCost(copy.draft, state.printers, state.brand));
           state.quotes.unshift(copy);
           persist(true);
           render();
@@ -1910,7 +1944,7 @@ function bindEvents() {
       } else if (act === 'wa-quote') {
         const qt = state.quotes.find((x) => x.id === id);
         if (qt?.draft) {
-          const calc = calculateCost(qt.draft, state.printers, state.brand);
+          const calc = calculateSavedQuote(qt, state.printers, state.brand);
           openWhatsapp(buildWhatsappQuote(qt.draft, calc, state.brand, false));
         }
       } else if (act === 'del-quote') {

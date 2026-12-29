@@ -24,6 +24,8 @@ export const DEFAULT_BRAND = {
   defaultPricingMode: 'markup', // 'markup' | 'margin'
   defaultRounding: '0.5', // 'none' | '0.5' | '1' | '5'
   defaultMinPrice: 2.0,
+  defaultPurgeGrams: 0,
+  defaultPrepMinutes: 15,
 };
 
 // PETG first as primary default; typical spool range $20–$30/kg (fully editable per spool and per quote)
