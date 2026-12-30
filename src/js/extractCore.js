@@ -4,33 +4,93 @@
 const USER_AGENT =
   'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
 
+function isPrivateIPv4(a, b, c) {
+  return (
+    a === 0 || // red actual
+    a === 10 || // privada
+    a === 127 || // loopback
+    (a === 100 && b >= 64 && b <= 127) || // CGNAT
+    (a === 169 && b === 254) || // link-local / metadata
+    (a === 172 && b >= 16 && b <= 31) || // privada
+    (a === 192 && b === 168) || // privada
+    (a === 192 && b === 0 && c === 0) || // reservada / IETF
+    (a === 192 && b === 0 && c === 2) || // documentación
+    (a === 192 && b === 88 && c === 99) ||
+    (a === 198 && (b === 18 || b === 19)) || // benchmarking
+    (a === 198 && b === 51 && c === 100) || // documentación
+    (a === 203 && b === 0 && c === 113) || // documentación
+    a >= 224 // multicast y reservadas
+  );
+}
+
+function parseIPv6(rawHost) {
+  const host = rawHost.replace(/^\[|\]$/g, '').split('%')[0].toLowerCase();
+  if (!host.includes(':')) return null;
+  const parts = host.split('::');
+  if (parts.length > 2) return null;
+  const left = parts[0] ? parts[0].split(':') : [];
+  const right = parts.length === 2 && parts[1] ? parts[1].split(':') : [];
+  const expandEmbedded = (arr) => {
+    if (!arr.length) return arr;
+    const last = arr[arr.length - 1];
+    if (!last.includes('.')) return arr;
+    const octets = last.split('.').map(Number);
+    if (octets.length !== 4 || octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
+    return [...arr.slice(0, -1), ((octets[0] << 8) | octets[1]).toString(16), ((octets[2] << 8) | octets[3]).toString(16)];
+  };
+  const leftExpanded = expandEmbedded(left);
+  const rightExpanded = expandEmbedded(right);
+  if (!leftExpanded || !rightExpanded) return null;
+  const missing = parts.length === 2 ? 8 - (leftExpanded.length + rightExpanded.length) : 0;
+  if (missing < 0) return null;
+  const groups = [...leftExpanded, ...Array(missing).fill('0'), ...rightExpanded].map((g) => parseInt(g || '0', 16));
+  if (groups.length !== 8 || groups.some((n) => !Number.isInteger(n) || n < 0 || n > 0xffff)) return null;
+  return groups;
+}
+
+function isBlockedIPv6(rawHost) {
+  const g = parseIPv6(rawHost);
+  if (!g) return true;
+  const [a, b, c, d, e, f, g6, h] = g;
+  const firstFiveZero = a === 0 && b === 0 && c === 0 && d === 0 && e === 0;
+  if (firstFiveZero && f === 0 && (g6 === 0 || (g6 === 1 && h === 1))) return true; // :: y ::1
+  if (firstFiveZero && f === 0xffff) return true; // IPv4 mapeada (::ffff:a.b.c.d)
+  if (firstFiveZero && f === 0) return true; // Compatible con IPv4 / reservadas
+  if ((a & 0xfe00) === 0xfc00) return true; // ULA fc00::/7
+  if ((a & 0xffc0) === 0xfe80) return true; // link-local fe80::/10
+  if ((a & 0xffc0) === 0xfec0) return true; // site-local obsoleta
+  if ((a & 0xff00) === 0xff00) return true; // multicast
+  if (a === 0x2001 && b === 0x0db8) return true; // documentación
+  if (a === 0x0100 && b === 0 && c === 0 && d === 0) return true; // descarte
+  if (a === 0x0064 && b === 0xff9b) return true; // NAT64
+  return false;
+}
+
 function isBlockedHost(hostname) {
-  const host = hostname.toLowerCase();
+  const host = String(hostname || '').toLowerCase().replace(/\.$/, '');
+  if (!host) return true;
+  if (host.startsWith('[') || host.includes(':')) return isBlockedIPv6(host);
   if (
     host === 'localhost' ||
-    host === '127.0.0.1' ||
-    host === '0.0.0.0' ||
-    host === '::1' ||
+    host.endsWith('.localhost') ||
     host.endsWith('.local') ||
-    host.endsWith('.internal')
+    host.endsWith('.internal') ||
+    host.endsWith('.home.arpa') ||
+    host.endsWith('.lan') ||
+    host.endsWith('.test') ||
+    host.endsWith('.invalid') ||
+    host === 'metadata.google.internal'
   ) {
     return true;
   }
-  // Block private IPv4 ranges to avoid SSRF
   const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (ipv4) {
-    const [, a, b] = ipv4.map(Number);
-    if (
-      a === 10 ||
-      a === 127 ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      a === 0
-    ) {
-      return true;
-    }
+    const octets = ipv4.slice(1).map(Number);
+    if (octets.some((n) => n > 255)) return true;
+    return isPrivateIPv4(octets[0], octets[1], octets[2]);
   }
+  // Un hostname de una sola etiqueta suele resolver a la red interna.
+  if (!host.includes('.')) return true;
   return false;
 }
 
@@ -47,10 +107,86 @@ export function validateModelUrl(rawUrl) {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new Error('Solo se permiten enlaces http:// o https://.');
   }
+  if (parsed.username || parsed.password) {
+    throw new Error('El enlace no debe incluir usuario ni contraseña.');
+  }
+  if (parsed.port && parsed.port !== '80' && parsed.port !== '443') {
+    throw new Error('Solo se permiten enlaces en los puertos 80 o 443.');
+  }
   if (isBlockedHost(parsed.hostname)) {
     throw new Error('Ese enlace no está permitido.');
   }
   return parsed;
+}
+
+const MAX_HTML_BYTES = 600_000;
+const REDIRECT_CODES = new Set([301, 302, 303, 307, 308]);
+
+async function readTextLimited(res, maxBytes = MAX_HTML_BYTES) {
+  if (!res.body || typeof res.body.getReader !== 'function') {
+    return (await res.text()).slice(0, maxBytes);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let received = 0;
+  let text = '';
+  let truncated = false;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const remaining = maxBytes - received;
+      if (remaining <= 0) {
+        truncated = true;
+        break;
+      }
+      if (value.byteLength > remaining) {
+        text += decoder.decode(value.subarray(0, remaining), { stream: true });
+        received += remaining;
+        truncated = true;
+        break;
+      }
+      text += decoder.decode(value, { stream: true });
+      received += value.byteLength;
+    }
+  } finally {
+    if (truncated) await reader.cancel().catch(() => {});
+    else reader.releaseLock?.();
+  }
+  text += decoder.decode();
+  return text;
+}
+
+/**
+ * Descarga HTML siguiendo redirecciones manualmente y validando cada salto
+ * para impedir que un sitio público redirija a la red interna (SSRF).
+ */
+async function fetchHtmlWithSafeRedirects(parsedUrl) {
+  let current = parsedUrl;
+  for (let hop = 0; hop < 4; hop += 1) {
+    const res = await fetchWithTimeout(current.href, {
+      redirect: 'manual',
+      headers: {
+        accept: 'text/html,application/xhtml+xml',
+        'user-agent': USER_AGENT,
+      },
+    });
+    if (REDIRECT_CODES.has(res.status)) {
+      const location = res.headers.get('location');
+      if (!location) throw new Error('Redirección sin destino');
+      let next;
+      try {
+        next = validateModelUrl(new URL(location, current).href);
+      } catch {
+        return { blockedRedirect: true };
+      }
+      if (hop === 3) return { tooManyRedirects: true };
+      current = next;
+      continue;
+    }
+    return { res, finalUrl: current };
+  }
+  return { tooManyRedirects: true };
 }
 
 function parseSeconds(val) {
@@ -414,14 +550,9 @@ async function extractPrintables(parsedUrl) {
 }
 
 async function extractGeneric(parsedUrl) {
-  let res;
+  let safe;
   try {
-    res = await fetchWithTimeout(parsedUrl.href, {
-      headers: {
-        accept: 'text/html,application/xhtml+xml',
-        'user-agent': USER_AGENT,
-      },
-    });
+    safe = await fetchHtmlWithSafeRedirects(parsedUrl);
   } catch {
     return {
       ok: false,
@@ -430,6 +561,24 @@ async function extractGeneric(parsedUrl) {
       message: 'No pudimos leer esa página directamente. Puedes pegar el texto de la ficha o subir el archivo .3mf.',
     };
   }
+
+  if (safe.blockedRedirect) {
+    return {
+      ok: false,
+      blocked: true,
+      source: 'web',
+      message: 'Ese enlace redirige a una dirección no permitida. Usa el enlace final del modelo o sube el archivo .3mf.',
+    };
+  }
+  if (safe.tooManyRedirects) {
+    return {
+      ok: false,
+      source: 'web',
+      message: 'La página dio demasiadas redirecciones. Prueba con el enlace directo del modelo.',
+    };
+  }
+
+  const res = safe.res;
 
   if (res.status === 403 || res.status === 429 || res.status === 503) {
     return {
@@ -451,7 +600,16 @@ async function extractGeneric(parsedUrl) {
     };
   }
 
-  const html = await res.text();
+  const contentType = String(res.headers.get('content-type') || '').toLowerCase();
+  if (contentType && !contentType.includes('text/html') && !contentType.includes('application/xhtml+xml')) {
+    return {
+      ok: false,
+      source: 'web',
+      message: 'Esa dirección no devolvió una página HTML que podamos leer.',
+    };
+  }
+
+  const html = await readTextLimited(res);
   const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
   const title =
     extractMeta(html, 'og:title') ||
@@ -498,11 +656,12 @@ async function extractGeneric(parsedUrl) {
 export async function extractModelFromUrl(rawUrl) {
   const parsedUrl = validateModelUrl(rawUrl);
   const host = parsedUrl.hostname.toLowerCase();
+  const isHost = (domain) => host === domain || host.endsWith(`.${domain}`);
 
-  if (host.includes('makerworld.com')) {
+  if (isHost('makerworld.com') || isHost('makerworld.com.cn')) {
     return extractMakerWorld(parsedUrl);
   }
-  if (host.includes('printables.com')) {
+  if (isHost('printables.com')) {
     return extractPrintables(parsedUrl);
   }
   return extractGeneric(parsedUrl);

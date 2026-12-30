@@ -1,41 +1,128 @@
-# TRiDY · Calculadora móvil de costos de impresión 3D (@somostridy)
+# TRiDY · Cotizaciones y pedidos de impresión 3D
 
-PWA rápida, oscura y personalizable con la marca de tu negocio para calcular costos de impresión 3D desde el teléfono (tuyo y el de tu esposa).
+Herramienta **interna** para el taller de impresión 3D. El flujo está pensado **primero para cotizar rápido** y solo cuando el cliente aprueba se crea el pedido con su seguimiento de producción y cobro.
+
+> **Flujo:** Nueva cotización → agregar productos (enlace, `.3mf` o texto) → revisar precio → guardar → enviar por WhatsApp → cliente aprueba → se crea el pedido → seguimiento.
 
 ## Qué incluye
-- **Extracción desde enlaces** (`/api/extract`): compatible con **MakerWorld (Bambu Lab)**, **Printables** (GraphQL) y sitios con metadatos OpenGraph. Si un sitio activa protección anti-bots (HTTP 403/Cloudflare), la app ofrece al instante las 2 alternativas sin fallos:
-- **Lector de archivos `.3mf` y `.gcode` en el navegador**: lee `Metadata/slice_info.config` de Bambu Studio / OrcaSlicer (peso exacto por color/bobina, tiempo total, placas y miniatura) sin subir el archivo a ningún servidor.
-- **Pegado inteligente de texto**: copia y pega el resumen de Bambu Handy o MakerWorld y extrae horas, minutos, gramos, material y placas automáticamente.
-- **Cálculo completo**:
-  - Múltiples filamentos / AMS + purga y soportes
-  - Electricidad (`W × $/kWh`), depreciación por hora y mantenimiento
-  - Mano de obra y post-proceso fijo
-  - Extras, empaque y porcentaje de riesgo de fallos
-  - **Markup (% sobre costo)** vs **Margen (% real sobre venta)**
-  - Redondeo inteligente, precio mínimo y descuento por volumen
-  - Conversión en vivo **USD ↔ Bolívares (VES)** con tasa editable desde el encabezado
-- **Cotizaciones por WhatsApp**: mensaje profesional para el cliente (sin exponer tus costos) o desglose interno (para compartir entre ustedes).
-- **Historial local** con búsqueda, filtros y estados (*Borrador, Enviada, Aprobada, Impresa*).
-- **Catálogo editable** de bobinas de filamento y perfiles de impresoras.
-- **Marca propia**: cambia nombre, slogan, logo, Instagram, WhatsApp y color de acento en la pestaña **Marca**.
-- **Sincronización entre 2 teléfonos** sin base de datos: genera un enlace mágico (`#sync=...`) para enviar por WhatsApp a tu esposa con todos tus precios, bobinas, impresoras, tasa y marca, más respaldo/restauración JSON.
 
-## Desarrollo local
-```bash
-npm install
-npm run dev
+### Cotizaciones (flujo principal)
+- **Nueva cotización en segundos**:
+  - Cliente y WhatsApp son **opcionales**.
+  - El descuento y cualquier ajuste adicional están ocultos en **Más opciones** / **Ajustes avanzados**.
+  - Solo se exige agregar al menos un producto.
+- **Agregar producto sin formularios largos**:
+  - Pegas un enlace de MakerWorld/Printables o subes un `.3mf`/`.gcode` y la app toma automáticamente **título, material, gramos, tiempo y precio**.
+  - El campo “Nombre del producto” ya **no se pide** en la vista principal; se usa el título de la página/archivo o un nombre automático (`Producto 1`, `Producto 2`…). Si quieres cambiarlo, está en **Ajustes avanzados**.
+  - La cantidad se ajusta con botones `− / +` directamente en la cotización.
+- **Bandeja de cotizaciones** con estados:
+  - `Borrador` → `Enviada` → `Aprobada` (crea el pedido) o `Rechazada`.
+  - Resumen por estado, búsqueda y filtros.
+- **Detalle de cotización**:
+  - Vista previa del mensaje completo para el cliente.
+  - Enviar/re-enviar por WhatsApp (marca la cotización como enviada), copiar texto, editar, rechazar/reabrir.
+  - Botón **“Cliente aprobó · Crear pedido”**.
+  - **No muestra seguimiento de producción, cobro ni prioridad antes de la aprobación.**
+
+### Pedidos (solo cotizaciones aprobadas)
+- Un pedido es una cotización aprobada. Al aprobarla aparecen las herramientas de gestión:
+  - Producción: `Por hacer → En cola → Imprimiendo → Post-proceso → Listo → Entregado`.
+  - Cobro: `Por cobrar → Abonado → Pagado`.
+  - Prioridad `Urgente / Alta / Normal / Baja`, fecha de entrega y alertas de vencidos.
+- **Panel de pedidos** con activos, por cobrar, carga por etapa, cola de prioridad y cobros pendientes.
+- **Lista y tablero** con búsqueda y filtros.
+- **Detalle de pedido** con productos, desglose interno, ganancias, notas privadas y edición.
+
+### Base y utilidades
+- **Supabase** para autenticación y persistencia real; RLS con lista blanca de correos (`app_members`).
+- **Catálogo compartido** de filamentos e impresoras.
+- **Ajustes**: marca, logo, colores, WhatsApp, Instagram, nota al pie, tasas BCV/Binance P2P/paralelo y valores por defecto.
+- **Cálculo completo por producto**: múltiples filamentos/AMS, electricidad, desgaste, mantenimiento, mano de obra, extras, riesgo, markup/margen, redondeo y precio mínimo.
+- **PWA responsive**, interfaz oscura y fuentes locales.
+
+## Tecnología
+
+- React 19 + Vite 8
+- Supabase (`@supabase/supabase-js`)
+- JSZip para leer `.3mf` localmente
+- `lucide-react` para iconos
+- API serverless en `api/` (Vercel) y `functions/` (Cloudflare Pages) para tasas y extracción de enlaces
+- Pruebas con `node --test`
+
+## Estructura
+
+```text
+src/
+  App.jsx                     rutas hash, login y acceso
+  context/AppProvider.jsx     sesión, datos, tasas, acciones
+  pages/
+    QuotesPage.jsx            bandeja de cotizaciones
+    QuoteBuilderPage.jsx      nueva cotización / edición ágil
+    QuoteDetailPage.jsx       detalle, envío, aprobación y rechazo
+    ItemEditor.jsx            productos: autocompletar primero, avanzado oculto
+    DashboardPage.jsx         panel de pedidos aprobados
+    OrdersPage.jsx            lista/tablero de pedidos
+    OrderDetailPage.jsx       seguimiento del pedido aprobado
+    CatalogPage.jsx, SettingsPage.jsx, LoginPage.jsx
+  components/                 Layout, QuoteCard, OrderCard, UI
+  js/
+    calculator.js             costos y precios
+    itemHelpers.js            configuración y snapshot del producto
+    orderMath.js              totales, orden/filtros de cotizaciones y pedidos
+    quote.js                  mensaje de cotización completa
+    smartParser.js            enlaces, .3mf/.gcode y texto
+    extractCore.js            extractor endurecido contra SSRF
+    ratesCore.js              tasas BCV / Binance P2P
+    constants.js, defaults.js
+  lib/                        Supabase, repositorio de datos, formato, utilidades
+  styles/main.css             sistema visual responsive
+supabase/
+  migrations/20261230000000_init.sql          esquema base
+  migrations/20261230010000_quote_first.sql   pasa a cotizaciones primero
+  seed_members.sql                            plantilla de correos autorizados
+tests/                        pruebas unitarias
 ```
 
-## Despliegue gratuito (Vercel — recomendado)
-1. Sube esta carpeta a un repositorio gratuito en GitHub.
-2. Entra en [vercel.com](https://vercel.com) → **Add New Project** → importa tu repositorio.
-3. Vercel detecta Vite y el endpoint serverless `api/extract.js` automáticamente. Pulsa **Deploy**.
-4. Abre la URL en tu teléfono y en el de tu esposa:
-   - **iPhone (Safari)**: botón Compartir → *Agregar a pantalla de inicio*.
-   - **Android (Chrome)**: menú `⋮` → *Instalar aplicación*.
+## Configuración de Supabase
 
-## Alternativa gratuita (Cloudflare Pages)
-1. Sube el proyecto a GitHub.
-2. En Cloudflare Dashboard → **Workers & Pages** → **Create** → **Pages** → conecta tu repositorio.
-3. Build command: `npm run build` · Build output directory: `dist`.
-4. La función `functions/api/extract.js` se publica automáticamente en `/api/extract`.
+1. Crea el proyecto en [supabase.com/dashboard](https://supabase.com/dashboard).
+2. En **SQL Editor** ejecuta, en orden, las migraciones:
+   - [`supabase/migrations/20261230000000_init.sql`](supabase/migrations/20261230000000_init.sql)
+   - [`supabase/migrations/20261230010000_quote_first.sql`](supabase/migrations/20261230010000_quote_first.sql)
+
+   Si el proyecto ya tenía el esquema anterior, solo falta ejecutar la segunda: renombra `orders/order_items` a `quotes/quote_items`, agrega `quote_status` y conserva como aprobados los pedidos existentes.
+3. Autoriza los correos del equipo con [`supabase/seed_members.sql`](supabase/seed_members.sql) (edítalo con los correos reales).
+4. En **Authentication → Users** crea las cuentas con **Auto Confirm User**.
+5. Copia `.env.example` a `.env.local`:
+
+```env
+VITE_SUPABASE_URL=https://tu-proyecto.supabase.co
+VITE_SUPABASE_ANON_KEY=tu-clave-publica-anon
+```
+
+Usa solo la clave pública `anon/publishable`. **Nunca** la `service_role`/secret.
+
+## Desarrollo y pruebas
+
+```bash
+npm install
+npm run dev       # http://localhost:5173
+npm run build
+npm run preview
+npm test
+```
+
+Las pruebas cubren cálculo de costos, formato de duración, totales con descuento, orden/filtros de pedidos y cotizaciones, mensaje completo, parseo de texto y bloqueo de URLs internas.
+
+## Despliegue
+
+- **Vercel**: importa el repo, framework Vite, build `npm run build`, salida `dist`, variables `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY`. Las funciones de `api/` se publican automáticamente.
+- **Cloudflare Pages**: build `npm run build`, salida `dist`, mismas variables; `functions/api/` se publica automáticamente.
+
+## Seguridad
+
+- RLS activo: solo correos activos en `app_members` pueden leer o escribir.
+- La clave pública está protegida por RLS; nunca se usa `service_role` en el frontend.
+- Cada producto guarda una foto de su cálculo; cambiar precios del catálogo no altera cotizaciones antiguas.
+- La cotización enviada conserva sus precios en USD; los bolívares son referencia a tasa actual.
+- El extractor de enlaces bloquea redes privadas IPv4/IPv6, hosts internos, puertos no estándar y redirecciones no permitidas, y limita el tamaño de respuesta.

@@ -1,13 +1,13 @@
 {
-  "name": "TRiDY · Costos de Impresión 3D",
+  "name": "TRiDY · Gestión de pedidos",
   "short_name": "TRiDY",
-  "description": "Calculadora móvil de costos de impresión 3D para TRiDY (@somostridy) con lectura de enlaces, archivos .3mf, conversión USD/VES y cotizaciones para WhatsApp.",
+  "description": "Herramienta interna de TRiDY para gestionar pedidos, prioridades, etapas de producción y cobro, y cotizaciones completas de impresión 3D.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0B0B09",
-  "theme_color": "#0B0B09",
+  "background_color": "#080B09",
+  "theme_color": "#080B09",
   "lang": "es",
   "icons": [
     {
