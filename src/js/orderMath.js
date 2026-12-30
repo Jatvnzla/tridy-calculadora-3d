@@ -1,4 +1,4 @@
-import { getPriorityRank, PRODUCTION_STATUSES } from './constants.js';
+import { getPriorityRank, PRODUCTION_STATUSES, QUOTE_STATUSES } from './constants.js';
 
 export function toNumber(value, fallback = 0) {
   const n = Number(value);
@@ -132,4 +132,58 @@ export function filterOrders(orders = [], { search = '', production = 'todos', p
     ].join(' '));
     return haystack.includes(q);
   });
+}
+
+const normalizeSearch = (value) =>
+  String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+/**
+ * Orden de la bandeja de cotizaciones: primero las que esperan acción
+ * (enviadas y borradores), luego aprobadas/rechazadas y más recientes primero.
+ */
+export function sortQuotes(quotes = []) {
+  const rank = { enviada: 0, borrador: 1, aprobada: 2, rechazada: 3 };
+  return [...quotes].sort((a, b) => {
+    const ra = rank[a.quoteStatus] ?? 1;
+    const rb = rank[b.quoteStatus] ?? 1;
+    if (ra !== rb) return ra - rb;
+    return (new Date(b.updatedAt || b.createdAt || 0).getTime() || 0) - (new Date(a.updatedAt || a.createdAt || 0).getTime() || 0);
+  });
+}
+
+export function filterQuotes(quotes = [], { search = '', status = 'todas' } = {}) {
+  const q = normalizeSearch(search.trim());
+  return quotes.filter((quote) => {
+    if (status === 'pendientes') {
+      if (!['borrador', 'enviada'].includes(quote.quoteStatus)) return false;
+    } else if (status !== 'todas' && quote.quoteStatus !== status) {
+      return false;
+    }
+    if (!q) return true;
+    const haystack = normalizeSearch(
+      [
+        quote.clientName,
+        quote.clientPhone,
+        String(quote.quoteNumber ?? ''),
+        quote.quoteNumber !== null && quote.quoteNumber !== undefined
+          ? `#${String(Math.trunc(Number(quote.quoteNumber))).padStart(4, '0')}`
+          : '',
+        ...(quote.items || []).map((it) => it.name),
+      ].join(' ')
+    );
+    return haystack.includes(q);
+  });
+}
+
+export function quoteStatusCounts(quotes = []) {
+  const counts = Object.fromEntries(QUOTE_STATUSES.map((s) => [s.id, 0]));
+  for (const quote of quotes) {
+    if (counts[quote.quoteStatus] !== undefined) counts[quote.quoteStatus] += 1;
+  }
+  counts.pendientes = counts.borrador + counts.enviada;
+  counts.todas = quotes.length;
+  return counts;
 }

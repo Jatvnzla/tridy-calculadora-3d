@@ -1,11 +1,11 @@
-import { Boxes, ClipboardList, LayoutDashboard, LogOut, Plus, Settings2 } from 'lucide-react';
+import { Boxes, ClipboardList, FileText, LogOut, Plus, Settings2 } from 'lucide-react';
 import { useApp } from '../context/AppProvider.jsx';
 import { initials } from '../lib/format.js';
 import defaultLogoUrl from '../assets/logo.webp';
 import { IconButton } from './ui.jsx';
 
 const NAV_ITEMS = [
-  { id: 'panel', path: '/', label: 'Panel', icon: LayoutDashboard },
+  { id: 'cotizaciones', path: '/', label: 'Cotizaciones', icon: FileText },
   { id: 'pedidos', path: '/pedidos', label: 'Pedidos', icon: ClipboardList },
   { id: 'catalogo', path: '/catalogo', label: 'Catálogo', icon: Boxes },
   { id: 'ajustes', path: '/ajustes', label: 'Ajustes', icon: Settings2 },
@@ -13,17 +13,19 @@ const NAV_ITEMS = [
 
 export function sectionFromRoute(route) {
   if (route.startsWith('/pedidos')) return 'pedidos';
+  if (route.startsWith('/cotizaciones')) return 'cotizaciones';
   if (route.startsWith('/catalogo')) return 'catalogo';
   if (route.startsWith('/ajustes')) return 'ajustes';
-  return 'panel';
+  return 'cotizaciones';
 }
 
-export default function Layout({ route, onNavigate, onNewOrder, children }) {
-  const { brand, member, user, signOut, orders } = useApp();
+export default function Layout({ route, onNavigate, onNewQuote, children }) {
+  const { brand, member, user, signOut, orders, quotes } = useApp();
   const section = sectionFromRoute(route);
   const logoSrc = brand.logoDataUrl || defaultLogoUrl;
   const displayName = member?.displayName || user?.email?.split('@')[0] || 'Usuario';
   const activeOrders = orders.filter((order) => order.productionStatus !== 'entregado').length;
+  const pendingQuotes = quotes.filter((q) => ['borrador', 'enviada'].includes(q.quoteStatus)).length;
 
   function handleSignOut() {
     signOut();
@@ -40,9 +42,9 @@ export default function Layout({ route, onNavigate, onNewOrder, children }) {
           </span>
         </button>
 
-        <button type="button" className="btn btn-primary sidebar-new" onClick={onNewOrder}>
+        <button type="button" className="btn btn-primary sidebar-new" onClick={onNewQuote}>
           <Plus size={19} aria-hidden="true" />
-          <span>Nuevo pedido</span>
+          <span>Nueva cotización</span>
         </button>
 
         <nav className="sidebar-nav">
@@ -59,6 +61,9 @@ export default function Layout({ route, onNavigate, onNewOrder, children }) {
               >
                 <Icon size={19} strokeWidth={1.9} aria-hidden="true" />
                 <span>{item.label}</span>
+                {item.id === 'cotizaciones' && pendingQuotes > 0 ? (
+                  <span className="nav-count">{pendingQuotes}</span>
+                ) : null}
                 {item.id === 'pedidos' && activeOrders > 0 ? (
                   <span className="nav-count">{activeOrders}</span>
                 ) : null}
@@ -90,9 +95,9 @@ export default function Layout({ route, onNavigate, onNewOrder, children }) {
             <strong>{brand.name || 'TRiDY'}</strong>
           </div>
           <div className="mobile-topbar-actions">
-            <button type="button" className="btn btn-primary btn-sm mobile-new" onClick={onNewOrder}>
+            <button type="button" className="btn btn-primary btn-sm mobile-new" onClick={onNewQuote}>
               <Plus size={17} aria-hidden="true" />
-              <span>Nuevo</span>
+              <span>Cotizar</span>
             </button>
             <span className="avatar avatar-sm" title={displayName} aria-hidden="true">
               {initials(displayName)}
@@ -116,7 +121,10 @@ export default function Layout({ route, onNavigate, onNewOrder, children }) {
               >
                 <span className="mobile-nav-icon">
                   <Icon size={21} strokeWidth={active ? 2.2 : 1.8} aria-hidden="true" />
-                  {item.id === 'pedidos' && activeOrders > 0 ? <span className="nav-dot" /> : null}
+                  {(item.id === 'pedidos' && activeOrders > 0) ||
+                  (item.id === 'cotizaciones' && pendingQuotes > 0) ? (
+                    <span className="nav-dot" />
+                  ) : null}
                 </span>
                 <span>{item.label}</span>
               </button>

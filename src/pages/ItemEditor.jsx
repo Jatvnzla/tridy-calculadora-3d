@@ -33,19 +33,20 @@ const PROFIT_PRESETS = [
   { label: '×3', markupPct: 200, marginPct: 67 },
 ];
 
-export default function ItemEditor({ open, item, onClose, onSave }) {
+export default function ItemEditor({ open, item, defaultName = 'Producto', onClose, onSave }) {
   const { brand, filaments, printers, pushToast } = useApp();
   const [name, setName] = useState('');
   const [quantity, setQuantity] = useState(1);
   const [config, setConfig] = useState(() => createDefaultItemConfig({ brand, printers, filaments }));
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [manualMode, setManualMode] = useState(false);
+  const [showImport, setShowImport] = useState(false);
   const [importMode, setImportMode] = useState('link');
   const [sourceUrl, setSourceUrl] = useState('');
   const [pasteText, setPasteText] = useState('');
   const [importStatus, setImportStatus] = useState(null);
   const [extractedModel, setExtractedModel] = useState(null);
   const [isExtracting, setIsExtracting] = useState(false);
-  const [error, setError] = useState('');
   const fileInputRef = useRef(null);
 
   useEffect(() => {
@@ -64,11 +65,15 @@ export default function ItemEditor({ open, item, onClose, onSave }) {
       setName(item.name || '');
       setQuantity(item.quantity || 1);
       setShowAdvanced(false);
+      setManualMode(true);
+      setShowImport(false);
     } else {
       setConfig(defaults);
       setName('');
       setQuantity(1);
       setShowAdvanced(false);
+      setManualMode(false);
+      setShowImport(false);
     }
     setImportMode('link');
     setSourceUrl(item?.config?.sourceUrl || '');
@@ -76,7 +81,6 @@ export default function ItemEditor({ open, item, onClose, onSave }) {
     setImportStatus(null);
     setExtractedModel(null);
     setIsExtracting(false);
-    setError('');
     // Solo reinicializa cuando se abre el modal o cambia el producto editado.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, item?.id]);
@@ -87,6 +91,9 @@ export default function ItemEditor({ open, item, onClose, onSave }) {
   );
   const selectedPrinter = printers.find((p) => p.id === config.printerId) || printers[0] || null;
   const hourly = getPrinterHourlyRates(selectedPrinter, brand.defaultElectricityRate);
+  const displayName = (name || defaultName || 'Producto').trim();
+  const showProduct = Boolean(item) || manualMode || Boolean(extractedModel?.ok);
+  const showQuickImport = (!item && !manualMode) || (item && showImport);
 
   function updateConfig(patch) {
     setConfig((prev) => ({ ...prev, ...patch }));
@@ -134,7 +141,10 @@ export default function ItemEditor({ open, item, onClose, onSave }) {
 
   function applyProfile(profile, meta = {}) {
     setConfig((prev) => applyProfileToConfig(prev, profile, meta, filaments));
-    if (meta.title) setName((prev) => (prev.trim() ? prev : meta.title));
+    if (meta.title) {
+      setName(meta.title);
+      setConfig((prev) => ({ ...prev, modelName: meta.title }));
+    }
   }
 
   async function handleExtractLink() {
@@ -168,7 +178,6 @@ export default function ItemEditor({ open, item, onClose, onSave }) {
           license: data.license,
           coverUrl: selected.cover || data.coverUrl,
         });
-        updateConfig({ modelName: data.title || name });
         setImportStatus({
           kind: data.partial ? 'warn' : 'ok',
           message:
@@ -176,7 +185,10 @@ export default function ItemEditor({ open, item, onClose, onSave }) {
             `Listo: ${selected.grams.toFixed(1)} g · ${formatDuration(selected.seconds)} extraídos de ${data.source}.`,
         });
       } else {
-        if (data.title) setName((prev) => prev.trim() || data.title);
+        if (data.title) {
+          setName(data.title);
+          setManualMode(true);
+        }
         if (data.coverUrl) updateConfig({ coverUrl: data.coverUrl });
         if (data.license) updateConfig({ license: data.license });
         setImportStatus({
@@ -251,7 +263,7 @@ export default function ItemEditor({ open, item, onClose, onSave }) {
     const model = {
       ok: true,
       source: 'texto',
-      title: parsed.title || name || 'Producto',
+      title: parsed.title || name || defaultName,
       coverUrl: '',
       license: '',
       needAms: parsed.filaments.length > 1,
@@ -269,11 +281,10 @@ export default function ItemEditor({ open, item, onClose, onSave }) {
     };
     setExtractedModel(model);
     applyProfile(model.profiles[0], {
-      title: parsed.title || name,
+      title: parsed.title || name || defaultName,
       source: 'texto',
       platesCount: parsed.platesCount,
     });
-    if (!name.trim() && parsed.title) setName(parsed.title);
     setImportStatus({
       kind: 'ok',
       message: `Detectado: ${parsed.grams.toFixed(1)} g · ${formatDuration(parsed.seconds)}. Revisa el material y listo.`,
@@ -298,24 +309,18 @@ export default function ItemEditor({ open, item, onClose, onSave }) {
   }
 
   function handleSave() {
-    if (!name.trim()) {
-      setError('Escribe un nombre para el producto.');
-      return;
-    }
-    if (!Number.isFinite(Number(quantity)) || Number(quantity) < 1) {
-      setError('La cantidad debe ser al menos 1.');
-      return;
-    }
+    if (!Number.isFinite(Number(quantity)) || Number(quantity) < 1) return;
+    const finalName = (name || defaultName || 'Producto').trim() || 'Producto';
     const record = buildItemRecord({
       id: item?.id,
-      name,
+      name: finalName,
       quantity,
-      config: { ...config, modelName: name.trim() },
+      config: { ...config, modelName: finalName },
       printers,
       brand,
     });
     onSave(record);
-    pushToast(item ? 'Producto actualizado' : 'Producto agregado al pedido');
+    pushToast(item ? 'Producto actualizado' : 'Producto agregado a la cotización');
     onClose();
   }
 
@@ -349,8 +354,8 @@ export default function ItemEditor({ open, item, onClose, onSave }) {
         <Button variant="ghost" onClick={onClose}>
           Cancelar
         </Button>
-        <Button variant="primary" onClick={handleSave}>
-          {item ? 'Guardar cambios' : 'Agregar producto'}
+        <Button variant="primary" onClick={handleSave} disabled={!showProduct}>
+          {item ? 'Guardar cambios' : 'Agregar a la cotización'}
         </Button>
       </div>
     </div>
@@ -360,537 +365,493 @@ export default function ItemEditor({ open, item, onClose, onSave }) {
     <Modal
       open={open}
       onClose={onClose}
-      title={item ? 'Editar producto' : 'Agregar producto'}
-      subtitle="Calcula el costo y el precio de este producto. Se guardará dentro del pedido."
+      title={item ? 'Ajustar producto' : 'Agregar producto'}
+      subtitle={
+        item
+          ? 'Cambia solo lo que necesites; el resto ya está calculado.'
+          : 'Pega el enlace o sube el archivo: el nombre, gramos, tiempo y precio se completan solos.'
+      }
       size="lg"
       footer={footer}
       className="item-editor-modal"
     >
       <div className="item-editor">
-        {error ? (
-          <div className="form-error" role="alert">
-            {error}
-          </div>
-        ) : null}
-
-        <section className="form-card">
-          <div className="form-card-head">
-            <span className="form-card-icon">
-              <Sparkles size={18} aria-hidden="true" />
-            </span>
-            <div>
-              <h3>Datos del producto</h3>
-              <p>Así aparecerá en la cotización del cliente.</p>
-            </div>
-          </div>
-          <div className="form-grid form-grid-2">
-            <label className="field form-span-2" htmlFor="item-name">
-              <span className="field-label">Nombre del producto</span>
-              <input
-                id="item-name"
-                className="input"
-                type="text"
-                placeholder="Ej. Lámpara luna, Organizador de escritorio..."
-                value={name}
-                onChange={(e) => {
-                  setName(e.target.value);
-                  setError('');
-                }}
-                data-autofocus
-              />
-            </label>
-            <label className="field" htmlFor="item-quantity">
-              <span className="field-label">Cantidad</span>
-              <span className="input-suffix-wrap">
-                <input
-                  id="item-quantity"
-                  className="input"
-                  type="number"
-                  min="1"
-                  step="1"
-                  value={quantity}
-                  onChange={(e) => setQuantity(Math.max(1, Math.round(toNum(e.target.value, 1))))}
-                />
-                <span className="input-suffix">u.</span>
-              </span>
-            </label>
-            {config.coverUrl ? (
-              <div className="item-cover-preview">
-                <img src={config.coverUrl} alt="" />
-                <span>Vista del modelo</span>
-              </div>
-            ) : null}
-          </div>
-        </section>
-
-        <section className="form-card">
-          <div className="form-card-head">
-            <span className="form-card-icon">
-              <Link2 size={18} aria-hidden="true" />
-            </span>
-            <div>
-              <h3>Autocompletar</h3>
-              <p>Opcional: trae gramos, tiempo y material desde un enlace, archivo o texto.</p>
-            </div>
-          </div>
-          <Segmented
-            ariaLabel="Método para autocompletar"
-            size="sm"
-            value={importMode}
-            onChange={(mode) => {
-              setImportMode(mode);
-              setImportStatus(null);
-            }}
-            options={[
-              { value: 'link', label: 'Enlace', icon: Link2 },
-              { value: 'file', label: '.3mf', icon: FileBox },
-              { value: 'paste', label: 'Pegar', icon: ClipboardPaste },
-            ]}
-          />
-          <div className="import-body">
-            {importMode === 'link' ? (
-              <form
-                className="inline-form"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  handleExtractLink();
-                }}
-              >
-                <input
-                  className="input"
-                  type="url"
-                  inputMode="url"
-                  placeholder="https://makerworld.com/en/models/..."
-                  value={sourceUrl}
-                  onChange={(e) => setSourceUrl(e.target.value)}
-                  aria-label="Enlace del modelo 3D"
-                />
-                <Button type="submit" variant="secondary" icon={Sparkles} loading={isExtracting}>
-                  {isExtracting ? 'Leyendo' : 'Extraer'}
-                </Button>
-              </form>
-            ) : null}
-            {importMode === 'file' ? (
-              <label className="dropzone dropzone-sm" htmlFor="item-3mf-file">
-                <FileBox size={22} aria-hidden="true" />
-                <span>
-                  <strong>Subir archivo .3mf o .gcode</strong>
-                  <small>Se lee en tu teléfono, sin subirlo a ningún servidor.</small>
-                </span>
-                <input
-                  ref={fileInputRef}
-                  id="item-3mf-file"
-                  type="file"
-                  accept=".3mf,.gcode,.gco"
-                  className="sr-only"
-                  onChange={(e) => handleFile(e.target.files?.[0])}
-                />
-              </label>
-            ) : null}
-            {importMode === 'paste' ? (
-              <div className="paste-box">
-                <textarea
-                  className="textarea"
-                  rows={3}
-                  placeholder={'Pega el resumen de Bambu Handy o MakerWorld. Ejemplo:\nSoporte de auriculares · 2 h 35 min · 84.5 g · PLA Matte · 2 placas'}
-                  value={pasteText}
-                  onChange={(e) => setPasteText(e.target.value)}
-                  aria-label="Texto resumen del modelo"
-                />
-                <Button variant="secondary" icon={Sparkles} onClick={handleParsePaste}>
-                  Detectar gramos y tiempo
-                </Button>
-              </div>
-            ) : null}
-            {importStatus ? (
-              <div className={`import-alert import-alert-${importStatus.kind}`} role="status">
-                {importStatus.kind === 'ok' ? <CheckCircle2 size={17} /> : <AlertTriangle size={17} />}
-                <div>
-                  <span>{importStatus.message}</span>
-                  {importStatus.blocked ? (
-                    <div className="import-alert-actions">
-                      <button type="button" onClick={() => { setImportMode('file'); setImportStatus(null); }}>
-                        Abrir archivo .3mf
-                      </button>
-                      <button type="button" onClick={() => { setImportMode('paste'); setImportStatus(null); }}>
-                        Pegar texto
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
-              </div>
-            ) : null}
-            {extractedModel?.ok ? (
-              <div className="model-preview">
-                {extractedModel.coverUrl ? (
-                  <img src={extractedModel.coverUrl} alt="" className="model-thumb" />
-                ) : (
-                  <span className="model-thumb model-thumb-placeholder">
-                    <Sparkles size={18} aria-hidden="true" />
-                  </span>
-                )}
-                <div className="model-preview-copy">
-                  <strong>{extractedModel.title}</strong>
-                  <small>
-                    {extractedModel.source}
-                    {extractedModel.license ? ` · ${extractedModel.license}` : ''}
-                  </small>
-                </div>
-                {extractedModel.profiles?.length > 1 ? (
-                  <select
-                    className="select model-profile-select"
-                    value={extractedModel.selectedProfileId}
-                    onChange={(e) => handleProfileSelect(e.target.value)}
-                    aria-label="Perfil de impresión"
-                  >
-                    {extractedModel.profiles.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.title} · {Number(p.grams).toFixed(1)} g · {formatDuration(p.seconds)}
-                      </option>
-                    ))}
-                  </select>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-        </section>
-
-        <section className="form-card">
-          <div className="form-card-head form-card-head-between">
-            <div className="form-card-title">
+        {showQuickImport ? (
+          <section className="form-card quick-import-card">
+            <div className="form-card-head">
               <span className="form-card-icon">
-                <Layers size={18} aria-hidden="true" />
+                <Sparkles size={18} aria-hidden="true" />
               </span>
               <div>
-                <h3>Filamento y tiempo</h3>
-                <p>Soporta múltiples colores y AMS.</p>
+                <h3>Autocompletar</h3>
+                <p>Título, material, gramos y tiempo se toman de la página o del archivo.</p>
               </div>
             </div>
-            <span className="pill-readout">{calc.totalGrams.toFixed(1)} g · {formatUsd(calc.materialCost)}</span>
-          </div>
-
-          <div className="filament-lines">
-            {config.filaments.map((line, idx) => (
-              <div className="filament-line" key={line.id || idx}>
-                <div className="filament-line-main">
-                  <span className="color-dot" style={{ background: line.color || '#10B981' }} aria-hidden="true" />
-                  <select
-                    className="select"
-                    value={line.filamentId || ''}
-                    onChange={(e) => handleSpoolChange(idx, e.target.value)}
-                    aria-label={`Material de la línea ${idx + 1}`}
-                  >
-                    {!filaments.some((sp) => sp.id === line.filamentId) ? (
-                      <option value="">{line.label || 'Material'}</option>
-                    ) : null}
-                    {filaments.map((sp) => (
-                      <option key={sp.id} value={sp.id}>
-                        {sp.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <label className="mini-input">
-                  <input
-                    className="input"
-                    type="number"
-                    min="0"
-                    step="0.1"
-                    value={line.grams}
-                    onChange={(e) => updateFilament(idx, { grams: toNum(e.target.value, 0) })}
-                    aria-label={`Gramos de la línea ${idx + 1}`}
-                  />
-                  <span>g</span>
-                </label>
-                <label className="mini-input">
-                  <input
-                    className="input"
-                    type="number"
-                    min="0"
-                    step="0.5"
-                    value={line.pricePerKg}
-                    onChange={(e) => updateFilament(idx, { pricePerKg: toNum(e.target.value, 0) })}
-                    aria-label={`Precio por kg de la línea ${idx + 1}`}
-                  />
-                  <span>$/kg</span>
-                </label>
-                <IconButton
-                  label="Quitar filamento"
-                  variant="danger"
-                  onClick={() => removeFilamentLine(idx)}
-                  disabled={config.filaments.length <= 1}
+            <Segmented
+              ariaLabel="Método para autocompletar"
+              size="sm"
+              value={importMode}
+              onChange={(mode) => {
+                setImportMode(mode);
+                setImportStatus(null);
+              }}
+              options={[
+                { value: 'link', label: 'Enlace', icon: Link2 },
+                { value: 'file', label: '.3mf', icon: FileBox },
+                { value: 'paste', label: 'Pegar', icon: ClipboardPaste },
+              ]}
+            />
+            <div className="import-body">
+              {importMode === 'link' ? (
+                <form
+                  className="inline-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleExtractLink();
+                  }}
                 >
-                  <Trash2 size={16} />
-                </IconButton>
-              </div>
-            ))}
-          </div>
-          <button type="button" className="add-line-btn" onClick={addFilamentLine}>
-            <Plus size={16} aria-hidden="true" /> Añadir otro color o material
-          </button>
-
-          <div className="form-divider" />
-
-          <div className="form-grid form-grid-3">
-            <label className="field">
-              <span className="field-label">
-                <Clock size={14} aria-hidden="true" /> Horas
-              </span>
-              <span className="input-suffix-wrap">
-                <input
-                  className="input"
-                  type="number"
-                  min="0"
-                  step="1"
-                  value={config.hours}
-                  onChange={(e) => updateConfig({ hours: Math.max(0, toNum(e.target.value, 0)) })}
-                />
-                <span className="input-suffix">h</span>
-              </span>
-            </label>
-            <label className="field">
-              <span className="field-label">Minutos</span>
-              <span className="input-suffix-wrap">
-                <input
-                  className="input"
-                  type="number"
-                  min="0"
-                  max="59"
-                  step="1"
-                  value={config.minutes}
-                  onChange={(e) => updateConfig({ minutes: Math.max(0, toNum(e.target.value, 0)) })}
-                />
-                <span className="input-suffix">min</span>
-              </span>
-            </label>
-            <label className="field">
-              <span className="field-label">
-                <Printer size={14} aria-hidden="true" /> Impresora
-              </span>
-              <select
-                className="select"
-                value={config.printerId}
-                onChange={(e) => updateConfig({ printerId: e.target.value })}
-              >
-                {printers.map((printer) => (
-                  <option key={printer.id} value={printer.id}>
-                    {printer.name} · {formatUsd(getPrinterHourlyRates(printer, brand.defaultElectricityRate).totalPerHr)}/h
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <p className="form-hint">
-            Costo de máquina: {formatUsd(hourly.totalPerHr)}/h (luz {formatUsd(hourly.electricityPerHr)} + desgaste{' '}
-            {formatUsd(hourly.depreciationPerHr)} + mant. {formatUsd(hourly.maintenancePerHr)}).
-          </p>
-        </section>
-
-        <section className={`form-card accordion-form ${showAdvanced ? 'open' : ''}`}>
-          <button type="button" className="accordion-form-trigger" onClick={() => setShowAdvanced((v) => !v)} aria-expanded={showAdvanced}>
-            <span className="form-card-title">
-              <span className="form-card-icon">
-                <SlidersHorizontal size={18} aria-hidden="true" />
-              </span>
-              <span>
-                <strong>Costos y precio</strong>
-                <small>Preparación, extras, riesgo, margen y redondeo</small>
-              </span>
-            </span>
-            <ChevronDown size={19} className="accordion-chevron" aria-hidden="true" />
-          </button>
-          {showAdvanced ? (
-            <div className="accordion-form-body">
-              <div className="form-grid form-grid-3">
-                <label className="field">
-                  <span className="field-label">Purga / soportes</span>
-                  <span className="input-suffix-wrap">
-                    <input
-                      className="input"
-                      type="number"
-                      min="0"
-                      step="0.5"
-                      value={config.purgeGrams}
-                      onChange={(e) => updateConfig({ purgeGrams: Math.max(0, toNum(e.target.value, 0)) })}
-                    />
-                    <span className="input-suffix">g</span>
-                  </span>
-                </label>
-                <label className="field">
-                  <span className="field-label">Tu tiempo activo</span>
-                  <span className="input-suffix-wrap">
-                    <input
-                      className="input"
-                      type="number"
-                      min="0"
-                      step="5"
-                      value={config.prepMinutes}
-                      onChange={(e) => updateConfig({ prepMinutes: Math.max(0, toNum(e.target.value, 0)) })}
-                    />
-                    <span className="input-suffix">min</span>
-                  </span>
-                </label>
-                <label className="field">
-                  <span className="field-label">Post-proceso fijo</span>
-                  <span className="input-prefix-wrap">
-                    <span className="input-prefix">$</span>
-                    <input
-                      className="input"
-                      type="number"
-                      min="0"
-                      step="0.25"
-                      value={config.flatPostProcess}
-                      onChange={(e) => updateConfig({ flatPostProcess: Math.max(0, toNum(e.target.value, 0)) })}
-                    />
-                  </span>
-                </label>
-                <label className="field">
-                  <span className="field-label">Empaque / hardware</span>
-                  <span className="input-prefix-wrap">
-                    <span className="input-prefix">$</span>
-                    <input
-                      className="input"
-                      type="number"
-                      min="0"
-                      step="0.25"
-                      value={config.extrasCost}
-                      onChange={(e) => updateConfig({ extrasCost: Math.max(0, toNum(e.target.value, 0)) })}
-                    />
-                  </span>
-                </label>
-                <label className="field">
-                  <span className="field-label">Reserva por fallo</span>
-                  <span className="input-suffix-wrap">
-                    <input
-                      className="input"
-                      type="number"
-                      min="0"
-                      max="80"
-                      step="1"
-                      value={config.failurePct}
-                      onChange={(e) => updateConfig({ failurePct: Math.max(0, toNum(e.target.value, 0)) })}
-                    />
-                    <span className="input-suffix">%</span>
-                  </span>
-                </label>
-                <label className="field">
-                  <span className="field-label">Redondeo</span>
-                  <select
-                    className="select"
-                    value={config.rounding}
-                    onChange={(e) => updateConfig({ rounding: e.target.value })}
-                  >
-                    <option value="none">Exacto ($0.01)</option>
-                    <option value="0.5">Múltiplo de $0.50</option>
-                    <option value="1">Dólar entero</option>
-                    <option value="5">Múltiplo de $5</option>
-                  </select>
-                </label>
-                <label className="field form-span-2">
-                  <span className="field-label">Detalle incluido (visible en la cotización)</span>
                   <input
                     className="input"
-                    type="text"
-                    placeholder="Ej. Incluye imanes, argolla y caja de regalo"
-                    value={config.extrasNote}
-                    onChange={(e) => updateConfig({ extrasNote: e.target.value })}
+                    type="url"
+                    inputMode="url"
+                    placeholder="https://makerworld.com/en/models/..."
+                    value={sourceUrl}
+                    onChange={(e) => setSourceUrl(e.target.value)}
+                    aria-label="Enlace del modelo 3D"
+                    data-autofocus
                   />
-                </label>
-                <label className="field">
-                  <span className="field-label">Precio mínimo / u.</span>
-                  <span className="input-prefix-wrap">
-                    <span className="input-prefix">$</span>
-                    <input
-                      className="input"
-                      type="number"
-                      min="0"
-                      step="0.5"
-                      value={config.minPrice}
-                      onChange={(e) => updateConfig({ minPrice: Math.max(0, toNum(e.target.value, 0)) })}
-                    />
+                  <Button type="submit" variant="primary" icon={Sparkles} loading={isExtracting} aria-label="Extraer datos del modelo">
+                    {isExtracting ? 'Leyendo' : 'Extraer'}
+                  </Button>
+                </form>
+              ) : null}
+              {importMode === 'file' ? (
+                <label className="dropzone dropzone-sm" htmlFor="item-3mf-file">
+                  <FileBox size={22} aria-hidden="true" />
+                  <span>
+                    <strong>Subir archivo .3mf o .gcode</strong>
+                    <small>Se lee en tu dispositivo, sin subirlo a ningún servidor.</small>
                   </span>
-                </label>
-              </div>
-
-              <div className="form-divider" />
-
-              <div className="pricing-block">
-                <div className="pricing-head">
-                  <div>
-                    <h4>Precio de venta</h4>
-                    <p>Elige cómo quieres calcular la ganancia de este producto.</p>
-                  </div>
-                  <Segmented
-                    ariaLabel="Modo de precio"
-                    size="sm"
-                    value={marginMode ? 'margin' : 'markup'}
-                    onChange={(mode) => {
-                      const cur = Number(config.profitPct) || 0;
-                      let next = cur;
-                      if (mode === 'margin' && cur > 0) next = Math.round((cur / (100 + cur)) * 100);
-                      else if (mode === 'markup' && cur > 0 && cur < 95) next = Math.round((cur / (100 - cur)) * 100);
-                      updateConfig({ pricingMode: mode, profitPct: next });
-                    }}
-                    options={[
-                      { value: 'markup', label: 'Markup' },
-                      { value: 'margin', label: 'Margen' },
-                    ]}
-                  />
-                </div>
-                <div className="pricing-slider-row">
                   <input
-                    className="range"
-                    type="range"
-                    min="0"
-                    max={sliderMax}
-                    step="5"
-                    value={Math.min(sliderMax, Number(config.profitPct) || 0)}
-                    onChange={(e) => updateConfig({ profitPct: Number(e.target.value) })}
-                    aria-label="Porcentaje de ganancia"
+                    ref={fileInputRef}
+                    id="item-3mf-file"
+                    type="file"
+                    accept=".3mf,.gcode,.gco"
+                    className="sr-only"
+                    onChange={(e) => handleFile(e.target.files?.[0])}
                   />
-                  <label className="inline-number">
+                </label>
+              ) : null}
+              {importMode === 'paste' ? (
+                <div className="paste-box">
+                  <textarea
+                    className="textarea"
+                    rows={3}
+                    placeholder={'Pega el resumen de Bambu Handy o MakerWorld. Ejemplo:\nSoporte de auriculares · 2 h 35 min · 84.5 g · PLA Matte · 2 placas'}
+                    value={pasteText}
+                    onChange={(e) => setPasteText(e.target.value)}
+                    aria-label="Texto resumen del modelo"
+                  />
+                  <Button variant="secondary" icon={Sparkles} onClick={handleParsePaste}>
+                    Detectar gramos y tiempo
+                  </Button>
+                </div>
+              ) : null}
+              {importStatus ? (
+                <div className={`import-alert import-alert-${importStatus.kind}`} role="status">
+                  {importStatus.kind === 'ok' ? <CheckCircle2 size={17} /> : <AlertTriangle size={17} />}
+                  <div>
+                    <span>{importStatus.message}</span>
+                    {importStatus.blocked ? (
+                      <div className="import-alert-actions">
+                        <button type="button" onClick={() => { setImportMode('file'); setImportStatus(null); }}>
+                          Abrir archivo .3mf
+                        </button>
+                        <button type="button" onClick={() => { setImportMode('paste'); setImportStatus(null); }}>
+                          Pegar texto
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+              {extractedModel?.ok ? (
+                <div className="model-preview">
+                  {extractedModel.coverUrl ? (
+                    <img src={extractedModel.coverUrl} alt="" className="model-thumb" />
+                  ) : (
+                    <span className="model-thumb model-thumb-placeholder">
+                      <Sparkles size={18} aria-hidden="true" />
+                    </span>
+                  )}
+                  <div className="model-preview-copy">
+                    <strong>{extractedModel.title}</strong>
+                    <small>
+                      {extractedModel.source}
+                      {extractedModel.license ? ` · ${extractedModel.license}` : ''}
+                    </small>
+                  </div>
+                  {extractedModel.profiles?.length > 1 ? (
+                    <select
+                      className="select model-profile-select"
+                      value={extractedModel.selectedProfileId}
+                      onChange={(e) => handleProfileSelect(e.target.value)}
+                      aria-label="Perfil de impresión"
+                    >
+                      {extractedModel.profiles.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.title} · {Number(p.grams).toFixed(1)} g · {formatDuration(p.seconds)}
+                        </option>
+                      ))}
+                    </select>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+            {!item && !showProduct ? (
+              <button
+                type="button"
+                className="manual-link"
+                onClick={() => {
+                  setManualMode(true);
+                  setShowAdvanced(true);
+                  if (!name.trim()) setName(defaultName);
+                }}
+              >
+                Prefiero ingresar los datos manualmente
+              </button>
+            ) : null}
+          </section>
+        ) : null}
+
+        {showProduct ? (
+          <section className="form-card quick-product-card">
+            <div className="quick-product-head">
+              <span className="form-card-icon">
+                <FileBox size={18} aria-hidden="true" />
+              </span>
+              <div>
+                <small>Producto</small>
+                <h3>{displayName}</h3>
+                <p>El nombre se toma automáticamente; puedes cambiarlo en ajustes avanzados.</p>
+              </div>
+              {item ? (
+                <button
+                  type="button"
+                  className="mini-link-btn"
+                  onClick={() => {
+                    setShowImport((v) => !v);
+                    setExtractedModel(null);
+                    setImportStatus(null);
+                  }}
+                >
+                  {showImport ? 'Ocultar importación' : 'Reimportar datos'}
+                </button>
+              ) : null}
+            </div>
+            <div className="quick-product-grid">
+              <label className="field" htmlFor="item-quantity">
+                <span className="field-label">Cantidad</span>
+                <span className="input-suffix-wrap">
+                  <input
+                    id="item-quantity"
+                    className="input"
+                    type="number"
+                    min="1"
+                    step="1"
+                    value={quantity}
+                    onChange={(e) => setQuantity(Math.max(1, Math.round(toNum(e.target.value, 1))))}
+                  />
+                  <span className="input-suffix">u.</span>
+                </span>
+              </label>
+              <div className="quick-price-box">
+                <small>Precio de venta por unidad</small>
+                <strong>{formatUsd(calc.unitFinalPrice)}</strong>
+                <span>
+                  Total {formatUsd(calc.totalFinalPrice)} · ganancia {calc.effectiveMarginPct.toFixed(0)}%
+                </span>
+              </div>
+            </div>
+            <div className="quick-facts">
+              <span><Clock size={14} aria-hidden="true" /> {formatDuration(calc.totalHours * 3600)}</span>
+              <span><Layers size={14} aria-hidden="true" /> {calc.totalGrams.toFixed(1)} g</span>
+              <span><Printer size={14} aria-hidden="true" /> {calc.printer?.name || 'Impresora estándar'}</span>
+            </div>
+          </section>
+        ) : null}
+
+        {showProduct ? (
+          <section className={`form-card accordion-form ${showAdvanced ? 'open' : ''}`}>
+            <button type="button" className="accordion-form-trigger" onClick={() => setShowAdvanced((v) => !v)} aria-expanded={showAdvanced}>
+              <span className="form-card-title">
+                <span className="form-card-icon">
+                  <SlidersHorizontal size={18} aria-hidden="true" />
+                </span>
+                <span>
+                  <strong>Ajustes avanzados</strong>
+                  <small>Nombre, tiempo, material, costos y precio · opcional</small>
+                </span>
+              </span>
+              <ChevronDown size={19} className="accordion-chevron" aria-hidden="true" />
+            </button>
+            {showAdvanced ? (
+              <div className="accordion-form-body">
+                <div className="form-grid form-grid-2">
+                  <label className="field form-span-2">
+                    <span className="field-label">Nombre del producto</span>
                     <input
                       className="input"
-                      type="number"
-                      min="0"
-                      max={numberMax}
-                      step="1"
-                      value={config.profitPct}
-                      onChange={(e) => updateConfig({ profitPct: Math.max(0, toNum(e.target.value, 0)) })}
-                      aria-label="Porcentaje exacto"
+                      type="text"
+                      placeholder={defaultName}
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
                     />
-                    <span>%</span>
                   </label>
                 </div>
-                <div className="chip-row">
-                  {PROFIT_PRESETS.map((preset) => {
-                    const value = marginMode ? preset.marginPct ?? preset.pct : preset.markupPct ?? preset.pct;
-                    return (
-                      <button
-                        key={preset.label}
-                        type="button"
-                        className={`chip ${Number(config.profitPct) === value ? 'active' : ''}`}
-                        onClick={() => updateConfig({ profitPct: value })}
+                <div className="form-divider" />
+                <div className="filament-lines">
+                  {config.filaments.map((line, idx) => (
+                    <div className="filament-line" key={line.id || idx}>
+                      <div className="filament-line-main">
+                        <span className="color-dot" style={{ background: line.color || '#10B981' }} aria-hidden="true" />
+                        <select
+                          className="select"
+                          value={line.filamentId || ''}
+                          onChange={(e) => handleSpoolChange(idx, e.target.value)}
+                          aria-label={`Material de la línea ${idx + 1}`}
+                        >
+                          {!filaments.some((sp) => sp.id === line.filamentId) ? (
+                            <option value="">{line.label || 'Material'}</option>
+                          ) : null}
+                          {filaments.map((sp) => (
+                            <option key={sp.id} value={sp.id}>
+                              {sp.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <label className="mini-input">
+                        <input
+                          className="input"
+                          type="number"
+                          min="0"
+                          step="0.1"
+                          value={line.grams}
+                          onChange={(e) => updateFilament(idx, { grams: toNum(e.target.value, 0) })}
+                          aria-label={`Gramos de la línea ${idx + 1}`}
+                        />
+                        <span>g</span>
+                      </label>
+                      <label className="mini-input">
+                        <input
+                          className="input"
+                          type="number"
+                          min="0"
+                          step="0.5"
+                          value={line.pricePerKg}
+                          onChange={(e) => updateFilament(idx, { pricePerKg: toNum(e.target.value, 0) })}
+                          aria-label={`Precio por kg de la línea ${idx + 1}`}
+                        />
+                        <span>$/kg</span>
+                      </label>
+                      <IconButton
+                        label="Quitar filamento"
+                        variant="danger"
+                        onClick={() => removeFilamentLine(idx)}
+                        disabled={config.filaments.length <= 1}
                       >
-                        {preset.label}
-                      </button>
-                    );
-                  })}
+                        <Trash2 size={16} />
+                      </IconButton>
+                    </div>
+                  ))}
+                </div>
+                <button type="button" className="add-line-btn" onClick={addFilamentLine}>
+                  <Plus size={16} aria-hidden="true" /> Añadir otro color o material
+                </button>
+
+                <div className="form-divider" />
+
+                <div className="form-grid form-grid-3">
+                  <label className="field">
+                    <span className="field-label"><Clock size={14} aria-hidden="true" /> Horas</span>
+                    <span className="input-suffix-wrap">
+                      <input
+                        className="input"
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={config.hours}
+                        onChange={(e) => updateConfig({ hours: Math.max(0, toNum(e.target.value, 0)) })}
+                      />
+                      <span className="input-suffix">h</span>
+                    </span>
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Minutos</span>
+                    <span className="input-suffix-wrap">
+                      <input
+                        className="input"
+                        type="number"
+                        min="0"
+                        max="59"
+                        step="1"
+                        value={config.minutes}
+                        onChange={(e) => updateConfig({ minutes: Math.max(0, toNum(e.target.value, 0)) })}
+                      />
+                      <span className="input-suffix">min</span>
+                    </span>
+                  </label>
+                  <label className="field">
+                    <span className="field-label"><Printer size={14} aria-hidden="true" /> Impresora</span>
+                    <select
+                      className="select"
+                      value={config.printerId}
+                      onChange={(e) => updateConfig({ printerId: e.target.value })}
+                    >
+                      {printers.map((printer) => (
+                        <option key={printer.id} value={printer.id}>
+                          {printer.name} · {formatUsd(getPrinterHourlyRates(printer, brand.defaultElectricityRate).totalPerHr)}/h
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                 </div>
                 <p className="form-hint">
-                  {marginMode
-                    ? `Margen ${Number(config.profitPct).toFixed(0)}% sobre venta · equivale a ${calc.effectiveMarkupPct.toFixed(0)}% sobre costo.`
-                    : `Markup ${Number(config.profitPct).toFixed(0)}% sobre costo · margen real ${calc.effectiveMarginPct.toFixed(1)}% sobre venta.`}{' '}
-                  Ganancia {formatUsd(calc.unitProfit)}/u.
+                  Costo de máquina: {formatUsd(hourly.totalPerHr)}/h (luz {formatUsd(hourly.electricityPerHr)} + desgaste{' '}
+                  {formatUsd(hourly.depreciationPerHr)} + mant. {formatUsd(hourly.maintenancePerHr)}).
+                </p>
+
+                <div className="form-divider" />
+
+                <div className="form-grid form-grid-3">
+                  <label className="field">
+                    <span className="field-label">Purga / soportes</span>
+                    <span className="input-suffix-wrap">
+                      <input className="input" type="number" min="0" step="0.5" value={config.purgeGrams} onChange={(e) => updateConfig({ purgeGrams: Math.max(0, toNum(e.target.value, 0)) })} />
+                      <span className="input-suffix">g</span>
+                    </span>
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Tu tiempo activo</span>
+                    <span className="input-suffix-wrap">
+                      <input className="input" type="number" min="0" step="5" value={config.prepMinutes} onChange={(e) => updateConfig({ prepMinutes: Math.max(0, toNum(e.target.value, 0)) })} />
+                      <span className="input-suffix">min</span>
+                    </span>
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Post-proceso fijo</span>
+                    <span className="input-prefix-wrap">
+                      <span className="input-prefix">$</span>
+                      <input className="input" type="number" min="0" step="0.25" value={config.flatPostProcess} onChange={(e) => updateConfig({ flatPostProcess: Math.max(0, toNum(e.target.value, 0)) })} />
+                    </span>
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Empaque / hardware</span>
+                    <span className="input-prefix-wrap">
+                      <span className="input-prefix">$</span>
+                      <input className="input" type="number" min="0" step="0.25" value={config.extrasCost} onChange={(e) => updateConfig({ extrasCost: Math.max(0, toNum(e.target.value, 0)) })} />
+                    </span>
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Reserva por fallo</span>
+                    <span className="input-suffix-wrap">
+                      <input className="input" type="number" min="0" max="80" step="1" value={config.failurePct} onChange={(e) => updateConfig({ failurePct: Math.max(0, toNum(e.target.value, 0)) })} />
+                      <span className="input-suffix">%</span>
+                    </span>
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Redondeo</span>
+                    <select className="select" value={config.rounding} onChange={(e) => updateConfig({ rounding: e.target.value })}>
+                      <option value="none">Exacto ($0.01)</option>
+                      <option value="0.5">Múltiplo de $0.50</option>
+                      <option value="1">Dólar entero</option>
+                      <option value="5">Múltiplo de $5</option>
+                    </select>
+                  </label>
+                  <label className="field form-span-2">
+                    <span className="field-label">Detalle incluido (visible en la cotización)</span>
+                    <input className="input" type="text" placeholder="Ej. Incluye imanes, argolla y caja de regalo" value={config.extrasNote} onChange={(e) => updateConfig({ extrasNote: e.target.value })} />
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Precio mínimo / u.</span>
+                    <span className="input-prefix-wrap">
+                      <span className="input-prefix">$</span>
+                      <input className="input" type="number" min="0" step="0.5" value={config.minPrice} onChange={(e) => updateConfig({ minPrice: Math.max(0, toNum(e.target.value, 0)) })} />
+                    </span>
+                  </label>
+                </div>
+
+                <div className="form-divider" />
+
+                <div className="pricing-block">
+                  <div className="pricing-head">
+                    <div>
+                      <h4>Precio de venta</h4>
+                      <p>Elige cómo quieres calcular la ganancia de este producto.</p>
+                    </div>
+                    <Segmented
+                      ariaLabel="Modo de precio"
+                      size="sm"
+                      value={marginMode ? 'margin' : 'markup'}
+                      onChange={(mode) => {
+                        const cur = Number(config.profitPct) || 0;
+                        let next = cur;
+                        if (mode === 'margin' && cur > 0) next = Math.round((cur / (100 + cur)) * 100);
+                        else if (mode === 'markup' && cur > 0 && cur < 95) next = Math.round((cur / (100 - cur)) * 100);
+                        updateConfig({ pricingMode: mode, profitPct: next });
+                      }}
+                      options={[
+                        { value: 'markup', label: 'Markup' },
+                        { value: 'margin', label: 'Margen' },
+                      ]}
+                    />
+                  </div>
+                  <div className="pricing-slider-row">
+                    <input
+                      className="range"
+                      type="range"
+                      min="0"
+                      max={sliderMax}
+                      step="5"
+                      value={Math.min(sliderMax, Number(config.profitPct) || 0)}
+                      onChange={(e) => updateConfig({ profitPct: Number(e.target.value) })}
+                      aria-label="Porcentaje de ganancia"
+                    />
+                    <label className="inline-number">
+                      <input className="input" type="number" min="0" max={numberMax} step="1" value={config.profitPct} onChange={(e) => updateConfig({ profitPct: Math.max(0, toNum(e.target.value, 0)) })} aria-label="Porcentaje exacto" />
+                      <span>%</span>
+                    </label>
+                  </div>
+                  <div className="chip-row">
+                    {PROFIT_PRESETS.map((preset) => {
+                      const value = marginMode ? preset.marginPct ?? preset.pct : preset.markupPct ?? preset.pct;
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          className={`chip ${Number(config.profitPct) === value ? 'active' : ''}`}
+                          onClick={() => updateConfig({ profitPct: value })}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="form-hint">
+                    {marginMode
+                      ? `Margen ${Number(config.profitPct).toFixed(0)}% sobre venta · equivale a ${calc.effectiveMarkupPct.toFixed(0)}% sobre costo.`
+                      : `Markup ${Number(config.profitPct).toFixed(0)}% sobre costo · margen real ${calc.effectiveMarginPct.toFixed(1)}% sobre venta.`}{' '}
+                    Ganancia {formatUsd(calc.unitProfit)}/u.
+                  </p>
+                </div>
+                <p className="form-hint muted">
+                  Luz (${Number(brand.defaultElectricityRate).toFixed(2)}/kWh) y mano de obra (${Number(brand.defaultLaborRate).toFixed(2)}/h) se toman de Ajustes.
                 </p>
               </div>
-              <p className="form-hint muted">
-                Luz (${Number(brand.defaultElectricityRate).toFixed(2)}/kWh) y mano de obra ($
-                {Number(brand.defaultLaborRate).toFixed(2)}/h) se toman de Ajustes. El descuento del pedido se aplica aparte.
-              </p>
-            </div>
-          ) : null}
-        </section>
+            ) : null}
+          </section>
+        ) : null}
       </div>
     </Modal>
   );

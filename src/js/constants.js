@@ -7,6 +7,13 @@ export const PRODUCTION_STATUSES = [
   { id: 'entregado', label: 'Entregado', tone: 'muted', hint: 'Pedido completado' },
 ];
 
+export const QUOTE_STATUSES = [
+  { id: 'borrador', label: 'Borrador', tone: 'slate', hint: 'Aún no se ha enviado al cliente' },
+  { id: 'enviada', label: 'Enviada', tone: 'sky', hint: 'Esperando respuesta del cliente' },
+  { id: 'aprobada', label: 'Aprobada', tone: 'green', hint: 'El cliente aprobó y se creó el pedido' },
+  { id: 'rechazada', label: 'Rechazada', tone: 'red', hint: 'El cliente no aprobó esta cotización' },
+];
+
 export const PAYMENT_STATUSES = [
   { id: 'por_cobrar', label: 'Por cobrar', tone: 'amber' },
   { id: 'abonado', label: 'Abonado', tone: 'sky' },
@@ -25,11 +32,16 @@ export const PAYMENT_STATUS_IDS = PAYMENT_STATUSES.map((s) => s.id);
 export const PRIORITY_IDS = PRIORITIES.map((p) => p.id);
 
 const PRODUCTION_MAP = Object.fromEntries(PRODUCTION_STATUSES.map((s) => [s.id, s]));
+const QUOTE_MAP = Object.fromEntries(QUOTE_STATUSES.map((s) => [s.id, s]));
 const PAYMENT_MAP = Object.fromEntries(PAYMENT_STATUSES.map((s) => [s.id, s]));
 const PRIORITY_MAP = Object.fromEntries(PRIORITIES.map((p) => [p.id, p]));
 
 export function getProductionStatus(id) {
   return PRODUCTION_MAP[id] || PRODUCTION_MAP.por_hacer;
+}
+
+export function getQuoteStatus(id) {
+  return QUOTE_MAP[id] || QUOTE_MAP.borrador;
 }
 
 export function getPaymentStatus(id) {

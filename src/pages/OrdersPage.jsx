@@ -27,7 +27,7 @@ const PAYMENT_FILTERS = [
   ...PAYMENT_STATUSES.map((status) => ({ id: status.id, label: status.label })),
 ];
 
-export default function OrdersPage({ onNavigate, onNewOrder, query = {} }) {
+export default function OrdersPage({ onNavigate, onNewQuote, query = {} }) {
   const { orders } = useApp();
   const initialProduction = PRODUCTION_STATUSES.some((s) => s.id === query.etapa) ? query.etapa : 'todos';
   const initialPayment =
@@ -83,8 +83,8 @@ export default function OrdersPage({ onNavigate, onNewOrder, query = {} }) {
               { value: 'tablero', label: 'Tablero', icon: Columns3 },
             ]}
           />
-          <Button variant="primary" icon={Plus} onClick={onNewOrder} className="desktop-action">
-            Nuevo pedido
+          <Button variant="primary" icon={Plus} onClick={onNewQuote} className="desktop-action">
+            Nueva cotización
           </Button>
         </div>
       </header>
@@ -151,11 +151,11 @@ export default function OrdersPage({ onNavigate, onNewOrder, query = {} }) {
         <section className="card">
           <EmptyState
             icon={ClipboardList}
-            title="Aún no hay pedidos"
-            text="Crea tu primer pedido, agrega los productos que necesita el cliente y tendrás la cotización completa y su seguimiento en un solo lugar."
+            title="Aún no hay pedidos aprobados"
+            text="Los pedidos aparecen aquí cuando apruebas una cotización enviada al cliente. Desde ese momento gestionas producción, cobro y prioridad."
             action={
-              <Button variant="primary" icon={Plus} onClick={onNewOrder}>
-                Nuevo pedido
+              <Button variant="primary" icon={Plus} onClick={onNewQuote}>
+                Nueva cotización
               </Button>
             }
           />

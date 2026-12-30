@@ -8,10 +8,17 @@ function fail(context, error) {
   throw err;
 }
 
-function mapOrder(row) {
+function mapQuote(row) {
+  const number = row.quote_number ?? row.order_number ?? null;
   return {
     id: row.id,
-    orderNumber: row.order_number,
+    quoteNumber: number,
+    // Alias usado por las vistas de pedido (un pedido es una cotización aprobada).
+    orderNumber: number,
+    quoteStatus: row.quote_status || 'borrador',
+    sentAt: row.sent_at || null,
+    approvedAt: row.approved_at || null,
+    rejectedAt: row.rejected_at || null,
     clientName: row.client_name || '',
     clientPhone: row.client_phone || '',
     title: row.title || '',
@@ -31,7 +38,8 @@ function mapOrder(row) {
 function mapItem(row) {
   return {
     id: row.id,
-    orderId: row.order_id,
+    quoteId: row.quote_id ?? row.order_id,
+    orderId: row.quote_id ?? row.order_id,
     position: row.position ?? 0,
     name: row.name || 'Producto',
     quantity: Number(row.quantity) || 1,
@@ -78,89 +86,107 @@ export async function fetchMembership(email) {
 }
 
 export async function fetchWorkspace() {
-  const [settingsRes, filamentsRes, printersRes, ordersRes, itemsRes] = await Promise.all([
+  const [settingsRes, filamentsRes, printersRes, quotesRes, itemsRes] = await Promise.all([
     supabase.from('business_settings').select('brand, updated_at').eq('id', 1).maybeSingle(),
     supabase.from('filaments').select('*').order('created_at', { ascending: true }),
     supabase.from('printers').select('*').order('created_at', { ascending: true }),
-    supabase.from('orders').select('*').order('order_number', { ascending: false }),
-    supabase.from('order_items').select('*').order('position', { ascending: true }),
+    supabase.from('quotes').select('*').order('quote_number', { ascending: false }),
+    supabase.from('quote_items').select('*').order('position', { ascending: true }),
   ]);
 
   if (settingsRes.error) fail('No se pudieron cargar los ajustes', settingsRes.error);
   if (filamentsRes.error) fail('No se pudo cargar el catálogo de filamentos', filamentsRes.error);
   if (printersRes.error) fail('No se pudo cargar el catálogo de impresoras', printersRes.error);
-  if (ordersRes.error) fail('No se pudieron cargar los pedidos', ordersRes.error);
-  if (itemsRes.error) fail('No se pudieron cargar los productos de los pedidos', itemsRes.error);
+  if (quotesRes.error) fail('No se pudieron cargar las cotizaciones', quotesRes.error);
+  if (itemsRes.error) fail('No se pudieron cargar los productos de las cotizaciones', itemsRes.error);
 
   const items = (itemsRes.data || []).map(mapItem);
-  const itemsByOrder = new Map();
+  const itemsByQuote = new Map();
   for (const item of items) {
-    if (!itemsByOrder.has(item.orderId)) itemsByOrder.set(item.orderId, []);
-    itemsByOrder.get(item.orderId).push(item);
+    if (!itemsByQuote.has(item.quoteId)) itemsByQuote.set(item.quoteId, []);
+    itemsByQuote.get(item.quoteId).push(item);
   }
-  for (const list of itemsByOrder.values()) list.sort((a, b) => a.position - b.position);
+  for (const list of itemsByQuote.values()) list.sort((a, b) => a.position - b.position);
 
-  const orders = (ordersRes.data || []).map((row) => ({
-    ...mapOrder(row),
-    items: itemsByOrder.get(row.id) || [],
+  const quotes = (quotesRes.data || []).map((row) => ({
+    ...mapQuote(row),
+    items: itemsByQuote.get(row.id) || [],
   }));
 
   return {
     brand: { ...DEFAULT_BRAND, ...((settingsRes.data && settingsRes.data.brand) || {}) },
     filaments: (filamentsRes.data || []).map(mapFilament),
     printers: (printersRes.data || []).map(mapPrinter),
-    orders,
+    quotes,
     items,
   };
 }
 
-function orderRow(order) {
-  const delivered = order.productionStatus === 'entregado';
-  return {
-    client_name: (order.clientName || '').trim(),
-    client_phone: (order.clientPhone || '').trim(),
-    title: (order.title || '').trim(),
-    notes: (order.notes || '').trim(),
-    production_status: order.productionStatus || 'por_hacer',
-    payment_status: order.paymentStatus || 'por_cobrar',
-    priority: order.priority || 'normal',
-    due_date: order.dueDate || null,
-    discount_pct: Math.min(90, Math.max(0, Number(order.discountPct) || 0)),
-    delivered_at: delivered ? order.deliveredAt || new Date().toISOString() : null,
+function quoteRow(quote, now) {
+  const delivered = quote.productionStatus === 'entregado';
+  const row = {
+    client_name: (quote.clientName || '').trim(),
+    client_phone: (quote.clientPhone || '').trim(),
+    title: (quote.title || '').trim(),
+    notes: (quote.notes || '').trim(),
+    production_status: quote.productionStatus || 'por_hacer',
+    payment_status: quote.paymentStatus || 'por_cobrar',
+    priority: quote.priority || 'normal',
+    due_date: quote.dueDate || null,
+    discount_pct: Math.min(90, Math.max(0, Number(quote.discountPct) || 0)),
+    delivered_at: delivered ? quote.deliveredAt || now : null,
   };
+  if (quote.quoteStatus) {
+    row.quote_status = quote.quoteStatus;
+    if (quote.quoteStatus === 'borrador') {
+      row.sent_at = null;
+      row.approved_at = null;
+      row.rejected_at = null;
+    } else if (quote.quoteStatus === 'enviada') {
+      row.sent_at = quote.sentAt || now;
+      row.approved_at = null;
+      row.rejected_at = null;
+    } else if (quote.quoteStatus === 'aprobada') {
+      row.approved_at = quote.approvedAt || now;
+      row.rejected_at = null;
+    } else if (quote.quoteStatus === 'rechazada') {
+      row.rejected_at = quote.rejectedAt || now;
+    }
+  }
+  return row;
 }
 
 /**
- * Guarda la cabecera del pedido y sincroniza sus productos.
+ * Guarda una cotización (o un pedido ya aprobado) y sincroniza sus productos.
  * Los ítems nuevos usan UUID generados en el cliente para poder hacer upsert seguro.
  */
-export async function saveOrder(order, items, { isNew = false } = {}) {
+export async function saveQuote(quote, items, { isNew = false } = {}) {
   const now = new Date().toISOString();
-  const id = order.id || crypto.randomUUID();
-  let savedOrder;
+  const id = quote.id || crypto.randomUUID();
+  let savedQuote;
 
   if (isNew) {
     const { data, error } = await supabase
-      .from('orders')
-      .insert({ id, ...orderRow(order) })
+      .from('quotes')
+      .insert({ id, quote_status: quote.quoteStatus || 'borrador', ...quoteRow(quote, now) })
       .select('*')
       .single();
-    if (error) fail('No se pudo crear el pedido', error);
-    savedOrder = data;
+    if (error) fail('No se pudo crear la cotización', error);
+    savedQuote = data;
   } else {
     const { data, error } = await supabase
-      .from('orders')
-      .update(orderRow(order))
+      .from('quotes')
+      .update(quoteRow(quote, now))
       .eq('id', id)
       .select('*')
       .single();
-    if (error) fail('No se pudo actualizar el pedido', error);
-    savedOrder = data;
+    if (error) fail('No se pudo actualizar la cotización', error);
+    savedQuote = data;
   }
 
   const itemRows = (items || []).map((item, index) => ({
     id: item.id || crypto.randomUUID(),
-    order_id: id,
+    quote_id: id,
     position: index,
     name: (item.name || 'Producto').trim() || 'Producto',
     quantity: Math.max(1, Math.round(Number(item.quantity) || 1)),
@@ -171,44 +197,63 @@ export async function saveOrder(order, items, { isNew = false } = {}) {
   const keepIds = itemRows.map((row) => row.id);
 
   if (itemRows.length) {
-    const { error } = await supabase.from('order_items').upsert(itemRows, { onConflict: 'id' });
+    const { error } = await supabase.from('quote_items').upsert(itemRows, { onConflict: 'id' });
     if (error) {
-      if (isNew) await supabase.from('orders').delete().eq('id', id);
-      fail('No se pudieron guardar los productos del pedido', error);
+      if (isNew) await supabase.from('quotes').delete().eq('id', id);
+      fail('No se pudieron guardar los productos de la cotización', error);
     }
   }
 
-  let cleanup = supabase.from('order_items').delete().eq('order_id', id);
+  let cleanup = supabase.from('quote_items').delete().eq('quote_id', id);
   if (keepIds.length) cleanup = cleanup.not('id', 'in', `(${keepIds.join(',')})`);
   const { error: cleanupError } = await cleanup;
-  if (cleanupError) fail('El pedido se guardó, pero no se pudieron limpiar productos eliminados', cleanupError);
+  if (cleanupError) fail('La cotización se guardó, pero no se pudieron limpiar productos eliminados', cleanupError);
 
-  return mapOrder(savedOrder);
+  return mapQuote(savedQuote);
 }
 
-export async function patchOrder(id, patch) {
+export async function patchQuote(id, patch) {
+  const now = new Date().toISOString();
   const row = {};
   if ('productionStatus' in patch) {
     row.production_status = patch.productionStatus;
-    row.delivered_at = patch.productionStatus === 'entregado' ? new Date().toISOString() : null;
+    row.delivered_at = patch.productionStatus === 'entregado' ? now : null;
   }
   if ('paymentStatus' in patch) row.payment_status = patch.paymentStatus;
   if ('priority' in patch) row.priority = patch.priority;
   if ('dueDate' in patch) row.due_date = patch.dueDate || null;
   if ('discountPct' in patch) row.discount_pct = Math.min(90, Math.max(0, Number(patch.discountPct) || 0));
+  if ('clientName' in patch) row.client_name = String(patch.clientName || '').trim();
+  if ('clientPhone' in patch) row.client_phone = String(patch.clientPhone || '').trim();
+  if ('notes' in patch) row.notes = String(patch.notes || '').trim();
+  if ('quoteStatus' in patch) {
+    row.quote_status = patch.quoteStatus || 'borrador';
+    if (row.quote_status === 'borrador') {
+      row.sent_at = null;
+      row.approved_at = null;
+      row.rejected_at = null;
+    } else if (row.quote_status === 'enviada') {
+      row.sent_at = patch.sentAt || now;
+    } else if (row.quote_status === 'aprobada') {
+      row.approved_at = patch.approvedAt || now;
+      row.rejected_at = null;
+    } else if (row.quote_status === 'rechazada') {
+      row.rejected_at = patch.rejectedAt || now;
+    }
+  }
   const { data, error } = await supabase
-    .from('orders')
+    .from('quotes')
     .update(row)
     .eq('id', id)
     .select('*')
     .single();
-  if (error) fail('No se pudo actualizar el pedido', error);
-  return mapOrder(data);
+  if (error) fail('No se pudo actualizar la cotización', error);
+  return mapQuote(data);
 }
 
-export async function deleteOrder(id) {
-  const { error } = await supabase.from('orders').delete().eq('id', id);
-  if (error) fail('No se pudo eliminar el pedido', error);
+export async function deleteQuote(id) {
+  const { error } = await supabase.from('quotes').delete().eq('id', id);
+  if (error) fail('No se pudo eliminar la cotización', error);
 }
 
 export async function saveFilament(filament) {

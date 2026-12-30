@@ -3,14 +3,14 @@ import { supabase } from '../lib/supabase.js';
 import { DEFAULT_BRAND } from '../js/defaults.js';
 import {
   deleteFilament,
-  deleteOrder,
+  deleteQuote,
   deletePrinter,
   fetchMembership,
   fetchWorkspace,
-  patchOrder,
+  patchQuote,
   saveBrand,
   saveFilament,
-  saveOrder,
+  saveQuote,
   savePrinter,
 } from '../lib/data.js';
 
@@ -21,7 +21,7 @@ function emptyWorkspace() {
     brand: { ...DEFAULT_BRAND },
     filaments: [],
     printers: [],
-    orders: [],
+    quotes: [],
     items: [],
   };
 }
@@ -258,9 +258,9 @@ export function AppProvider({ children }) {
     []
   );
 
-  const createOrUpdateOrder = useCallback(
-    async (order, items, { isNew = false } = {}) => {
-      const saved = await saveOrder(order, items, { isNew });
+  const createOrUpdateQuote = useCallback(
+    async (quote, items, { isNew = false } = {}) => {
+      const saved = await saveQuote(quote, items, { isNew });
       const ws = await fetchWorkspace();
       setWorkspace(ws);
       return saved;
@@ -268,20 +268,20 @@ export function AppProvider({ children }) {
     []
   );
 
-  const quickUpdateOrder = useCallback(async (id, patch) => {
-    const saved = await patchOrder(id, patch);
+  const quickUpdateQuote = useCallback(async (id, patch) => {
+    const saved = await patchQuote(id, patch);
     setWorkspace((prev) => ({
       ...prev,
-      orders: prev.orders.map((order) =>
-        order.id === id ? { ...order, ...saved, items: order.items } : order
+      quotes: prev.quotes.map((quote) =>
+        quote.id === id ? { ...quote, ...saved, items: quote.items } : quote
       ),
     }));
     return saved;
   }, []);
 
-  const removeOrder = useCallback(async (id) => {
-    await deleteOrder(id);
-    setWorkspace((prev) => ({ ...prev, orders: prev.orders.filter((order) => order.id !== id) }));
+  const removeQuote = useCallback(async (id) => {
+    await deleteQuote(id);
+    setWorkspace((prev) => ({ ...prev, quotes: prev.quotes.filter((quote) => quote.id !== id) }));
   }, []);
 
   const upsertFilament = useCallback(
@@ -318,6 +318,11 @@ export function AppProvider({ children }) {
     [refreshWorkspace]
   );
 
+  const orders = useMemo(
+    () => workspace.quotes.filter((quote) => quote.quoteStatus === 'aprobada'),
+    [workspace.quotes]
+  );
+
   const value = useMemo(
     () => ({
       session,
@@ -329,7 +334,8 @@ export function AppProvider({ children }) {
       dataError,
       workspace,
       brand: workspace.brand,
-      orders: workspace.orders,
+      quotes: workspace.quotes,
+      orders,
       filaments: workspace.filaments,
       printers: workspace.printers,
       liveRates,
@@ -341,9 +347,9 @@ export function AppProvider({ children }) {
       refreshWorkspace,
       refreshRates,
       updateBrand,
-      createOrUpdateOrder,
-      quickUpdateOrder,
-      removeOrder,
+      createOrUpdateQuote,
+      quickUpdateQuote,
+      removeQuote,
       upsertFilament,
       removeFilament,
       upsertPrinter,
@@ -357,6 +363,7 @@ export function AppProvider({ children }) {
       dataLoading,
       dataError,
       workspace,
+      orders,
       liveRates,
       toasts,
       pushToast,
@@ -366,9 +373,9 @@ export function AppProvider({ children }) {
       refreshWorkspace,
       refreshRates,
       updateBrand,
-      createOrUpdateOrder,
-      quickUpdateOrder,
-      removeOrder,
+      createOrUpdateQuote,
+      quickUpdateQuote,
+      removeQuote,
       upsertFilament,
       removeFilament,
       upsertPrinter,

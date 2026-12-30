@@ -12,7 +12,7 @@ export function formatOrderNumber(orderNumber) {
  * Cotización completa de un pedido: todos los productos en un solo mensaje,
  * sin exponer costos internos, mano de obra ni márgenes.
  */
-export function buildOrderQuote(order, items = [], brand = {}) {
+export function buildQuoteMessage(order, items = [], brand = {}) {
   const totals = computeOrderTotals(items, order?.discountPct);
   const biz = (brand?.name || 'TRiDY').trim();
   const title = (order?.title || '').trim();
@@ -27,7 +27,9 @@ export function buildOrderQuote(order, items = [], brand = {}) {
       ? `Hola *${client}*, aquí tienes el presupuesto de tu pedido:`
       : 'Aquí tienes el presupuesto de tu pedido:'
   );
-  lines.push(`🧾 *Pedido ${formatOrderNumber(order?.orderNumber)}*${title ? ` · ${title}` : ''}`);
+  const number = order?.quoteNumber ?? order?.orderNumber ?? order?.number;
+  const numberLabel = number === null || number === undefined || number === '' ? '' : ` ${formatOrderNumber(number)}`;
+  lines.push(`🧾 *Cotización${numberLabel}*${title ? ` · ${title}` : ''}`);
   lines.push('');
   lines.push('*Productos*');
   if (!items.length) {
@@ -68,3 +70,6 @@ export function buildOrderQuote(order, items = [], brand = {}) {
 
   return lines.join('\n');
 }
+
+// Alias de compatibilidad con el nombre anterior.
+export const buildOrderQuote = buildQuoteMessage;

@@ -22,7 +22,7 @@ test('formatOrderNumber rellena a cuatro dígitos', () => {
 
 test('buildOrderQuote incluye todos los productos, descuento, total y bolívares', () => {
   const text = buildOrderQuote(order, items, { ...DEFAULT_BRAND, vesRate: 50 });
-  assert.match(text, /Pedido #0007/);
+  assert.match(text, /Cotización #0007/);
   assert.match(text, /Lámpara luna\* ×2/);
   assert.match(text, /Organizador\*/);
   assert.match(text, /Caja de regalo/);
@@ -44,4 +44,15 @@ test('buildOrderQuote funciona sin descuento y con un solo producto', () => {
   assert.doesNotMatch(text, /Subtotal:/);
   assert.match(text, /Total: \$15\.00/);
   assert.match(text, /1 unidad en total/);
+});
+
+test('buildQuoteMessage omite el número cuando la cotización aún no se ha guardado', () => {
+  const text = buildOrderQuote({ clientName: 'María', discountPct: 0 }, [items[1]], DEFAULT_BRAND);
+  assert.match(text, /\*Cotización\*/);
+  assert.doesNotMatch(text, /#----/);
+});
+
+test('buildQuoteMessage acepta quoteNumber', () => {
+  const text = buildOrderQuote({ quoteNumber: 15, clientName: 'Ana' }, [items[1]], DEFAULT_BRAND);
+  assert.match(text, /Cotización #0015/);
 });

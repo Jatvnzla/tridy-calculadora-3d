@@ -1,34 +1,51 @@
-# TRiDY · Gestión de pedidos y cotizaciones 3D
+# TRiDY · Cotizaciones y pedidos de impresión 3D
 
-Herramienta **interna** para administrar el taller de impresión 3D: pedidos con varios productos, prioridades, etapas de producción, control de cobros, catálogo, ajustes de marca y cotización completa por WhatsApp. No es una tienda para clientes: es el panel de trabajo del equipo.
+Herramienta **interna** para el taller de impresión 3D. El flujo está pensado **primero para cotizar rápido** y solo cuando el cliente aprueba se crea el pedido con su seguimiento de producción y cobro.
+
+> **Flujo:** Nueva cotización → agregar productos (enlace, `.3mf` o texto) → revisar precio → guardar → enviar por WhatsApp → cliente aprueba → se crea el pedido → seguimiento.
 
 ## Qué incluye
 
-- **Pedidos con múltiples productos**: cada pedido pertenece a un cliente y agrupa todos los productos que necesita. La cotización sale completa, con todos los ítems y el total del pedido.
-- **Etapas separadas de producción y cobro**:
+### Cotizaciones (flujo principal)
+- **Nueva cotización en segundos**:
+  - Cliente y WhatsApp son **opcionales**.
+  - El descuento y cualquier ajuste adicional están ocultos en **Más opciones** / **Ajustes avanzados**.
+  - Solo se exige agregar al menos un producto.
+- **Agregar producto sin formularios largos**:
+  - Pegas un enlace de MakerWorld/Printables o subes un `.3mf`/`.gcode` y la app toma automáticamente **título, material, gramos, tiempo y precio**.
+  - El campo “Nombre del producto” ya **no se pide** en la vista principal; se usa el título de la página/archivo o un nombre automático (`Producto 1`, `Producto 2`…). Si quieres cambiarlo, está en **Ajustes avanzados**.
+  - La cantidad se ajusta con botones `− / +` directamente en la cotización.
+- **Bandeja de cotizaciones** con estados:
+  - `Borrador` → `Enviada` → `Aprobada` (crea el pedido) o `Rechazada`.
+  - Resumen por estado, búsqueda y filtros.
+- **Detalle de cotización**:
+  - Vista previa del mensaje completo para el cliente.
+  - Enviar/re-enviar por WhatsApp (marca la cotización como enviada), copiar texto, editar, rechazar/reabrir.
+  - Botón **“Cliente aprobó · Crear pedido”**.
+  - **No muestra seguimiento de producción, cobro ni prioridad antes de la aprobación.**
+
+### Pedidos (solo cotizaciones aprobadas)
+- Un pedido es una cotización aprobada. Al aprobarla aparecen las herramientas de gestión:
   - Producción: `Por hacer → En cola → Imprimiendo → Post-proceso → Listo → Entregado`.
   - Cobro: `Por cobrar → Abonado → Pagado`.
-- **Prioridad y fechas**: niveles `Urgente`, `Alta`, `Normal`, `Baja` y fecha de entrega. El panel ordena automáticamente por urgencia, fecha y deja los entregados al final.
-- **Panel del taller**: pedidos activos, cuánto falta por cobrar, carga por etapa, cola de prioridad y cobros pendientes.
-- **Vista de pedidos en Lista o Tablero** con búsqueda (sin distinguir acentos) y filtros por etapa, cobro y prioridad.
-- **Detalle de pedido**: seguimiento visual, productos con desglose interno, resumen de costos/ganancia, notas internas, edición y eliminación.
-- **Cotización completa por WhatsApp o portapapeles**: un solo mensaje profesional con todos los productos, descuento del pedido, total en USD y referencia en bolívares. No expone costos, márgenes ni notas internas.
-- **Editor de productos**:
-  - Cantidad, horas/minutos, impresora y múltiples filamentos/AMS.
-  - Electricidad, desgaste, mantenimiento, mano de obra, post-proceso, extras, purga y reserva por fallos.
-  - Precio por markup o margen real, redondeo y precio mínimo.
-  - Autocompletado desde enlaces de MakerWorld/Printables, archivos `.3mf`/`.gcode` o texto pegado.
+  - Prioridad `Urgente / Alta / Normal / Baja`, fecha de entrega y alertas de vencidos.
+- **Panel de pedidos** con activos, por cobrar, carga por etapa, cola de prioridad y cobros pendientes.
+- **Lista y tablero** con búsqueda y filtros.
+- **Detalle de pedido** con productos, desglose interno, ganancias, notas privadas y edición.
+
+### Base y utilidades
+- **Supabase** para autenticación y persistencia real; RLS con lista blanca de correos (`app_members`).
 - **Catálogo compartido** de filamentos e impresoras.
-- **Ajustes del negocio**: marca, logo, colores, WhatsApp, Instagram, nota al pie, tasas BCV/Binance P2P/paralelo, valores por defecto y tasa manual.
-- **Supabase**: autenticación con correo y contraseña, base de datos Postgres y seguridad por filas (RLS). Dos o más cuentas autorizadas comparten los mismos datos.
-- **PWA**: instalable en el teléfono, interfaz responsive y fuentes empaquetadas localmente.
+- **Ajustes**: marca, logo, colores, WhatsApp, Instagram, nota al pie, tasas BCV/Binance P2P/paralelo y valores por defecto.
+- **Cálculo completo por producto**: múltiples filamentos/AMS, electricidad, desgaste, mantenimiento, mano de obra, extras, riesgo, markup/margen, redondeo y precio mínimo.
+- **PWA responsive**, interfaz oscura y fuentes locales.
 
 ## Tecnología
 
 - React 19 + Vite 8
-- Supabase (`@supabase/supabase-js`) para Auth y Postgres
-- JSZip para leer `.3mf` en el navegador
-- `lucide-react` para iconos y `@fontsource-variable` para fuentes locales
+- Supabase (`@supabase/supabase-js`)
+- JSZip para leer `.3mf` localmente
+- `lucide-react` para iconos
 - API serverless en `api/` (Vercel) y `functions/` (Cloudflare Pages) para tasas y extracción de enlaces
 - Pruebas con `node --test`
 
@@ -36,101 +53,76 @@ Herramienta **interna** para administrar el taller de impresión 3D: pedidos con
 
 ```text
 src/
-  App.jsx                 rutas hash, login y control de acceso
-  main.jsx                entrada de React
-  components/             Layout, órdenes/tarjetas y UI base
-  context/AppProvider.jsx sesión, datos, tasas, avisos y acciones
-  pages/                  Login, Panel, Pedidos, Detalle, Catálogo, Ajustes
+  App.jsx                     rutas hash, login y acceso
+  context/AppProvider.jsx     sesión, datos, tasas, acciones
+  pages/
+    QuotesPage.jsx            bandeja de cotizaciones
+    QuoteBuilderPage.jsx      nueva cotización / edición ágil
+    QuoteDetailPage.jsx       detalle, envío, aprobación y rechazo
+    ItemEditor.jsx            productos: autocompletar primero, avanzado oculto
+    DashboardPage.jsx         panel de pedidos aprobados
+    OrdersPage.jsx            lista/tablero de pedidos
+    OrderDetailPage.jsx       seguimiento del pedido aprobado
+    CatalogPage.jsx, SettingsPage.jsx, LoginPage.jsx
+  components/                 Layout, QuoteCard, OrderCard, UI
   js/
-    calculator.js         motor de costos y precios
-    itemHelpers.js        configuración de producto y snapshot
-    orderMath.js          totales, orden por prioridad y filtros
-    quote.js              cotización completa del pedido
-    smartParser.js        lectura de enlaces, .3mf/.gcode y texto
-    extractCore.js        extractor serverless endurecido contra SSRF
-    ratesCore.js          tasas BCV / Binance P2P
-    constants.js          etapas, cobros y prioridades
-    defaults.js           valores iniciales
-  lib/                    Supabase, repositorio de datos, formato y utilidades
-  styles/main.css         sistema visual oscuro y responsive
+    calculator.js             costos y precios
+    itemHelpers.js            configuración y snapshot del producto
+    orderMath.js              totales, orden/filtros de cotizaciones y pedidos
+    quote.js                  mensaje de cotización completa
+    smartParser.js            enlaces, .3mf/.gcode y texto
+    extractCore.js            extractor endurecido contra SSRF
+    ratesCore.js              tasas BCV / Binance P2P
+    constants.js, defaults.js
+  lib/                        Supabase, repositorio de datos, formato, utilidades
+  styles/main.css             sistema visual responsive
 supabase/
-  migrations/20261230000000_init.sql   esquema, RLS, datos iniciales
-  seed_members.sql                     correos autorizados (plantilla)
-tests/                    pruebas del núcleo
-api/, functions/          endpoints serverless
+  migrations/20261230000000_init.sql          esquema base
+  migrations/20261230010000_quote_first.sql   pasa a cotizaciones primero
+  seed_members.sql                            plantilla de correos autorizados
+tests/                        pruebas unitarias
 ```
 
-## 1. Crear el proyecto de Supabase
+## Configuración de Supabase
 
-1. Entra a [supabase.com/dashboard](https://supabase.com/dashboard) y crea un proyecto (por ejemplo `tridy-pedidos`). Guarda la contraseña de la base de datos en un lugar seguro; no hace falta compartirla con la app.
-2. En **Project Settings → API** (o **Data API**) copia:
-   - **Project URL**, por ejemplo `https://abcdefgh.supabase.co`
-   - **anon public / publishable key**
-   
-   La app usa solo esas dos credenciales públicas. **Nunca uses ni pegues la clave `service_role` / secret.**
+1. Crea el proyecto en [supabase.com/dashboard](https://supabase.com/dashboard).
+2. En **SQL Editor** ejecuta, en orden, las migraciones:
+   - [`supabase/migrations/20261230000000_init.sql`](supabase/migrations/20261230000000_init.sql)
+   - [`supabase/migrations/20261230010000_quote_first.sql`](supabase/migrations/20261230010000_quote_first.sql)
 
-## 2. Crear la base de datos
-
-1. Abre **SQL Editor → New query**.
-2. Copia y ejecuta el contenido de [`supabase/migrations/20261230000000_init.sql`](supabase/migrations/20261230000000_init.sql). Esto crea:
-   - `app_members` (lista blanca de correos)
-   - `business_settings`, `filaments`, `printers`
-   - `orders`, `order_items`
-   - funciones, triggers, índices, políticas RLS y datos iniciales del catálogo/marca.
-3. Autoriza los correos del equipo. Edita [`supabase/seed_members.sql`](supabase/seed_members.sql) con los correos reales (en minúsculas) y ejecútalo en el SQL Editor.
-4. En **Authentication → Users**, crea una cuenta para cada miembro autorizado con su correo y contraseña. Activa **Auto Confirm User** para que puedan entrar de inmediato. También puedes desactivar el registro público de nuevas cuentas: solo los correos en `app_members` pueden leer o escribir datos gracias a RLS.
-
-## 3. Variables de entorno
-
-Copia `.env.example` como `.env.local` y completa:
+   Si el proyecto ya tenía el esquema anterior, solo falta ejecutar la segunda: renombra `orders/order_items` a `quotes/quote_items`, agrega `quote_status` y conserva como aprobados los pedidos existentes.
+3. Autoriza los correos del equipo con [`supabase/seed_members.sql`](supabase/seed_members.sql) (edítalo con los correos reales).
+4. En **Authentication → Users** crea las cuentas con **Auto Confirm User**.
+5. Copia `.env.example` a `.env.local`:
 
 ```env
 VITE_SUPABASE_URL=https://tu-proyecto.supabase.co
 VITE_SUPABASE_ANON_KEY=tu-clave-publica-anon
 ```
 
-`.env.local` está ignorado por Git. En Vercel/Cloudflare agrega las mismas variables en la configuración del proyecto.
+Usa solo la clave pública `anon/publishable`. **Nunca** la `service_role`/secret.
 
-## Desarrollo local
+## Desarrollo y pruebas
 
 ```bash
 npm install
-npm run dev
-```
-
-Abre `http://localhost:5173`. Para probar el build de producción:
-
-```bash
+npm run dev       # http://localhost:5173
 npm run build
 npm run preview
-```
-
-## Pruebas
-
-```bash
 npm test
 ```
 
-Las pruebas cubren el cálculo de costos, el formato de duración, totales de pedidos con descuento, orden por prioridad/fecha, filtros de búsqueda, la cotización completa y el bloqueo de URLs internas en el extractor.
+Las pruebas cubren cálculo de costos, formato de duración, totales con descuento, orden/filtros de pedidos y cotizaciones, mensaje completo, parseo de texto y bloqueo de URLs internas.
 
-## Despliegue en Vercel
+## Despliegue
 
-1. Importa el repositorio en Vercel.
-2. Framework: Vite · Build command: `npm run build` · Output: `dist`.
-3. Agrega `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY` en **Environment Variables**.
-4. Despliega. Las funciones de `api/extract.js` y `api/rates.js` se publican como serverless automáticamente.
+- **Vercel**: importa el repo, framework Vite, build `npm run build`, salida `dist`, variables `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY`. Las funciones de `api/` se publican automáticamente.
+- **Cloudflare Pages**: build `npm run build`, salida `dist`, mismas variables; `functions/api/` se publica automáticamente.
 
-### Alternativa Cloudflare Pages
+## Seguridad
 
-- Build command: `npm run build` · Output: `dist`.
-- Agrega las mismas variables de entorno.
-- Las funciones de `functions/api/` se publican automáticamente.
-
-## Seguridad y datos
-
-- **RLS activo** en todas las tablas. Cada política exige que el correo del JWT esté activo en `app_members`.
-- La clave `anon` es pública por diseño; la seguridad real está en RLS y en no filtrar la `service_role`.
-- Los pedidos guardan una **foto del cálculo** de cada producto (`summary`): si mañana cambias el precio del filamento o de la impresora, los pedidos antiguos mantienen sus costos y precios calculados.
-- Los precios en USD de una cotización guardada no cambian. Los bolívares se muestran como referencia con la tasa actual.
-- El extractor de enlaces bloquea hosts/redes internas, IPv4/IPv6 privadas, puertos no estándar, redirecciones hacia direcciones no permitidas y limita el tamaño de la respuesta HTML. Aun así, si publicas la app, conviene mantener las dependencias actualizadas y las cuentas autorizadas.
-- Los archivos `.3mf` y `.gcode` se procesan localmente en el navegador; no se envían a Supabase ni a ningún servidor.
+- RLS activo: solo correos activos en `app_members` pueden leer o escribir.
+- La clave pública está protegida por RLS; nunca se usa `service_role` en el frontend.
+- Cada producto guarda una foto de su cálculo; cambiar precios del catálogo no altera cotizaciones antiguas.
+- La cotización enviada conserva sus precios en USD; los bolívares son referencia a tasa actual.
+- El extractor de enlaces bloquea redes privadas IPv4/IPv6, hosts internos, puertos no estándar y redirecciones no permitidas, y limita el tamaño de respuesta.

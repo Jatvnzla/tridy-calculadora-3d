@@ -158,7 +158,7 @@ function StatusControl({ values, onChange, busy = false }) {
   );
 }
 
-function ItemCard({ item, index, editing, expanded, onToggleExpand, onEdit, onDuplicate, onRemove }) {
+export function ItemCard({ item, index, editing, expanded, onToggleExpand, onEdit, onDuplicate, onRemove }) {
   const summary = item.summary || {};
   const qty = Math.max(1, Number(item.quantity) || 1);
   const unit = getItemUnitPrice(item);
@@ -268,7 +268,7 @@ function ItemCard({ item, index, editing, expanded, onToggleExpand, onEdit, onDu
 }
 
 export default function OrderDetailPage({ orderId, onNavigate, registerNavGuard }) {
-  const { orders, brand, createOrUpdateOrder, quickUpdateOrder, removeOrder, pushToast } = useApp();
+  const { orders, brand, createOrUpdateQuote, quickUpdateQuote, removeQuote, pushToast } = useApp();
   const isNew = orderId === 'nuevo';
   const existing = isNew ? null : orders.find((order) => order.id === orderId) || null;
   const [draft, setDraft] = useState(() => draftFromOrder(existing));
@@ -358,7 +358,7 @@ export default function OrderDetailPage({ orderId, onNavigate, registerNavGuard 
     if (!existing || quickBusy) return;
     setQuickBusy(true);
     setDraft((prev) => ({ ...prev, ...patch }));
-    quickUpdateOrder(orderId, patch)
+    quickUpdateQuote(orderId, patch)
       .then(() => pushToast(patch.productionStatus === 'entregado' ? 'Pedido marcado como entregado' : 'Pedido actualizado'))
       .catch((err) => {
         setDraft(draftFromOrder(existing));
@@ -435,7 +435,7 @@ export default function OrderDetailPage({ orderId, onNavigate, registerNavGuard 
         discountPct: Math.min(90, Math.max(0, Number(draft.discountPct) || 0)),
         id: draft.id || crypto.randomUUID(),
       };
-      const saved = await createOrUpdateOrder(payload, items, { isNew });
+      const saved = await createOrUpdateQuote(payload, items, { isNew });
       setDraft((prev) => ({ ...prev, ...saved, orderNumber: saved.orderNumber, createdAt: saved.createdAt }));
       setDirty(false);
       setEditing(false);
@@ -453,7 +453,7 @@ export default function OrderDetailPage({ orderId, onNavigate, registerNavGuard 
   async function handleDelete() {
     setDeleting(true);
     try {
-      await removeOrder(orderId);
+      await removeQuote(orderId);
       setConfirmDelete(false);
       setDirty(false);
       pushToast('Pedido eliminado');
@@ -864,6 +864,7 @@ export default function OrderDetailPage({ orderId, onNavigate, registerNavGuard 
       <ItemEditor
         open={itemEditor.open}
         item={itemEditor.item}
+        defaultName={`Producto ${items.length + 1}`}
         onClose={() => setItemEditor({ open: false, item: null })}
         onSave={handleItemSave}
       />

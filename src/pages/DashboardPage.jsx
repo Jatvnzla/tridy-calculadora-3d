@@ -32,7 +32,7 @@ function greeting() {
   return 'Buenas noches';
 }
 
-export default function DashboardPage({ onNavigate, onNewOrder }) {
+export default function DashboardPage({ onNavigate, onNewQuote }) {
   const { orders, brand, member } = useApp();
   const activeOrders = sortOrders(orders.filter((order) => order.productionStatus !== 'entregado'));
   const urgentCount = activeOrders.filter((order) => order.priority === 'urgente').length;
@@ -69,13 +69,13 @@ export default function DashboardPage({ onNavigate, onNewOrder }) {
               : 'No tienes pedidos activos. Buen momento para adelantar trabajo o tomar un respiro.'}
           </p>
         </div>
-        <Button variant="primary" icon={Plus} onClick={onNewOrder} className="desktop-action">
-          Nuevo pedido
+        <Button variant="primary" icon={Plus} onClick={onNewQuote} className="desktop-action">
+          Nueva cotización
         </Button>
       </header>
 
       <section className="stats-grid" aria-label="Resumen del taller">
-        <button type="button" className="stat-card" onClick={() => onNavigate('/pedidos')}>
+        <button type="button" className="stat-card" onClick={() => onNavigate('/pedidos/lista')}>
           <span className="stat-icon stat-icon-lime">
             <ClipboardList size={20} aria-hidden="true" />
           </span>
@@ -85,7 +85,7 @@ export default function DashboardPage({ onNavigate, onNewOrder }) {
             <em>{urgentCount > 0 ? `${urgentCount} urgente${urgentCount === 1 ? '' : 's'}` : 'Sin urgencias'}</em>
           </span>
         </button>
-        <button type="button" className="stat-card" onClick={() => onNavigate('/pedidos?cobro=pendiente')}>
+        <button type="button" className="stat-card" onClick={() => onNavigate('/pedidos/lista?cobro=pendiente')}>
           <span className="stat-icon stat-icon-amber">
             <Wallet size={20} aria-hidden="true" />
           </span>
@@ -128,7 +128,7 @@ export default function DashboardPage({ onNavigate, onNewOrder }) {
               <p>Ordenados por urgencia y fecha de entrega.</p>
             </div>
             {orders.length > 0 ? (
-              <Button variant="ghost" size="sm" onClick={() => onNavigate('/pedidos')}>
+              <Button variant="ghost" size="sm" onClick={() => onNavigate('/pedidos/lista')}>
                 Ver todos <ArrowRight size={16} aria-hidden="true" />
               </Button>
             ) : null}
@@ -137,20 +137,20 @@ export default function DashboardPage({ onNavigate, onNewOrder }) {
           {activeOrders.length === 0 ? (
             <EmptyState
               icon={CheckCircle2}
-              title={orders.length ? 'Todo al día' : 'Tu primer pedido te espera'}
+              title={orders.length ? 'Todo al día' : 'Aún no hay pedidos en producción'}
               text={
                 orders.length
                   ? 'No hay pedidos pendientes en producción. Los entregados están en el historial de Pedidos.'
-                  : 'Crea un pedido, agrega uno o varios productos y obtén la cotización completa al instante.'
+                  : 'Cuando un cliente apruebe una cotización, aparecerá aquí para gestionar producción, cobro y prioridad.'
               }
               action={
                 orders.length ? (
-                  <Button variant="secondary" icon={ReceiptText} onClick={() => onNavigate('/pedidos')}>
+                  <Button variant="secondary" icon={ReceiptText} onClick={() => onNavigate('/pedidos/lista')}>
                     Ver historial
                   </Button>
                 ) : (
-                  <Button variant="primary" icon={Plus} onClick={onNewOrder}>
-                    Crear mi primer pedido
+                  <Button variant="primary" icon={Plus} onClick={onNewQuote}>
+                    Nueva cotización
                   </Button>
                 )
               }
@@ -195,7 +195,7 @@ export default function DashboardPage({ onNavigate, onNewOrder }) {
                 );
               })}
               {activeOrders.length > 6 ? (
-                <button type="button" className="show-more-row" onClick={() => onNavigate('/pedidos')}>
+                <button type="button" className="show-more-row" onClick={() => onNavigate('/pedidos/lista')}>
                   Ver los {activeOrders.length - 6} pedidos restantes <ArrowRight size={15} aria-hidden="true" />
                 </button>
               ) : null}
@@ -290,7 +290,7 @@ export default function DashboardPage({ onNavigate, onNewOrder }) {
                   <button
                     type="button"
                     className="show-more-row"
-                    onClick={() => onNavigate('/pedidos?cobro=pendiente')}
+                    onClick={() => onNavigate('/pedidos/lista?cobro=pendiente')}
                   >
                     Ver todos los cobros pendientes <ArrowRight size={15} aria-hidden="true" />
                   </button>

@@ -8,6 +8,9 @@ import LoginPage from './pages/LoginPage.jsx';
 import DashboardPage from './pages/DashboardPage.jsx';
 import OrdersPage from './pages/OrdersPage.jsx';
 import OrderDetailPage from './pages/OrderDetailPage.jsx';
+import QuotesPage from './pages/QuotesPage.jsx';
+import QuoteBuilderPage from './pages/QuoteBuilderPage.jsx';
+import QuoteDetailPage from './pages/QuoteDetailPage.jsx';
 import CatalogPage from './pages/CatalogPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
 import logoUrl from './assets/logo.webp';
@@ -175,18 +178,44 @@ function AppInner() {
     return <LoadError message={dataError} onRetry={() => refreshWorkspace()} onSignOut={signOut} />;
   }
 
-  const openNewOrder = () => navigate('/pedidos/nuevo');
+  const openNewQuote = () => navigate('/cotizaciones/nueva');
+  const quoteEditMatch = route.path.match(/^\/cotizaciones\/([^/]+)\/editar$/);
+  const quoteMatch = route.path.match(/^\/cotizaciones\/([^/]+)$/);
   const orderMatch = route.path.match(/^\/pedidos\/([^/]+)$/);
   let page;
   if (route.path === '/') {
-    page = <DashboardPage onNavigate={navigate} onNewOrder={openNewOrder} />;
+    page = <QuotesPage onNavigate={navigate} onNewQuote={openNewQuote} />;
+  } else if (route.path === '/cotizaciones/nueva') {
+    page = (
+      <QuoteBuilderPage
+        key="nueva"
+        quoteId={null}
+        onNavigate={navigate}
+        registerNavGuard={registerNavGuard}
+      />
+    );
+  } else if (quoteEditMatch) {
+    const id = decodeURIComponent(quoteEditMatch[1]);
+    page = (
+      <QuoteBuilderPage
+        key={`editar-${id}`}
+        quoteId={id}
+        onNavigate={navigate}
+        registerNavGuard={registerNavGuard}
+      />
+    );
+  } else if (quoteMatch) {
+    page = <QuoteDetailPage key={quoteMatch[1]} quoteId={decodeURIComponent(quoteMatch[1])} onNavigate={navigate} />;
   } else if (route.path === '/pedidos') {
-    page = <OrdersPage key={route.raw} onNavigate={navigate} onNewOrder={openNewOrder} query={route.query} />;
+    page = <DashboardPage onNavigate={navigate} onNewQuote={openNewQuote} />;
+  } else if (route.path === '/pedidos/lista') {
+    page = <OrdersPage key={route.raw} onNavigate={navigate} onNewQuote={openNewQuote} query={route.query} />;
   } else if (orderMatch) {
+    const id = decodeURIComponent(orderMatch[1]);
     page = (
       <OrderDetailPage
-        key={orderMatch[1]}
-        orderId={decodeURIComponent(orderMatch[1])}
+        key={id}
+        orderId={id}
         onNavigate={navigate}
         registerNavGuard={registerNavGuard}
       />
@@ -216,7 +245,7 @@ function AppInner() {
 
   return (
     <>
-      <Layout route={route.path} onNavigate={navigate} onNewOrder={openNewOrder}>
+      <Layout route={route.path} onNavigate={navigate} onNewQuote={openNewQuote}>
         {page}
       </Layout>
       <ToastStack />
