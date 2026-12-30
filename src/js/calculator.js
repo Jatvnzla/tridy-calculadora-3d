@@ -29,13 +29,30 @@ export function getPrinterHourlyRates(printer, electricityRate = 0.12) {
   };
 }
 
+/**
+ * Un producto solo se puede costear cuando tiene tiempo de impresión y
+ * material (gramos) suficientes. Evita mostrar costos/precios inventados
+ * con los valores de ejemplo mientras el usuario aún no ingresa los datos.
+ */
+export function hasCalculationData(draft = {}) {
+  const totalHours = Math.max(0, num(draft?.hours)) + Math.max(0, num(draft?.minutes)) / 60;
+  const grams = (Array.isArray(draft?.filaments) ? draft.filaments : []).reduce(
+    (sum, line) => sum + Math.max(0, num(line?.grams)),
+    0
+  );
+  return totalHours > 0 && grams > 0;
+}
+
 export function calculateCost(draft, printers, brand) {
-  const printer = printers.find((p) => p.id === draft.printerId) || printers[0];
+  const printerList = Array.isArray(printers) ? printers : [];
+  const printer = printerList.find((p) => p.id === draft.printerId) || printerList[0];
   const hours = Math.max(0, num(draft.hours));
   const minutes = Math.max(0, num(draft.minutes));
   const totalHours = hours + minutes / 60;
   const qty = Math.max(1, Math.round(num(draft.quantity, 1)));
   const discountPct = Math.min(90, Math.max(0, num(draft.discountPct)));
+  const electricityRate = Math.max(0, num(draft.electricityRate, brand?.defaultElectricityRate ?? 0.12));
+  const rates = getPrinterHourlyRates(printer, electricityRate);
 
   // 1. Filaments + optional AMS purge/support waste
   const filamentLines = (Array.isArray(draft.filaments) ? draft.filaments : []).map((line) => {
@@ -51,32 +68,71 @@ export function calculateCost(draft, printers, brand) {
   });
 
   const mainGrams = filamentLines.reduce((sum, l) => sum + l.grams, 0);
+  const purgeGrams = Math.max(0, num(draft.purgeGrams));
+  const totalGrams = mainGrams + purgeGrams;
+  const prepMinutes = Math.max(0, num(draft.prepMinutes));
+  const laborRate = Math.max(0, num(draft.laborRate, brand?.defaultLaborRate ?? 5));
+  const flatPostProcess = Math.max(0, num(draft.flatPostProcess));
+  const failurePct = Math.max(0, Math.min(80, num(draft.failurePct, brand?.defaultFailurePct ?? 8)));
+  const profitPct = Math.max(0, num(draft.profitPct, brand?.defaultMarkupPct ?? 60));
+  const vesRate = Math.max(0, num(brand?.vesRate, 0));
+
+  if (!hasCalculationData(draft)) {
+    return {
+      printer,
+      qty,
+      totalHours,
+      totalGrams,
+      mainGrams,
+      purgeGrams,
+      filamentLines: filamentLines.map((line) => ({ ...line, cost: 0 })),
+      rates,
+      materialCost: 0,
+      purgeCost: 0,
+      electricityCost: 0,
+      depreciationCost: 0,
+      maintenanceCost: 0,
+      machineCost: 0,
+      laborCost: 0,
+      extrasCost: 0,
+      failurePct,
+      riskCost: 0,
+      unitBaseCost: 0,
+      unitPreDiscountPrice: 0,
+      unitFinalPrice: 0,
+      unitProfit: 0,
+      totalBaseCost: 0,
+      totalFinalPrice: 0,
+      totalProfit: 0,
+      discountPct,
+      effectiveMarginPct: 0,
+      effectiveMarkupPct: 0,
+      profitPerHour: 0,
+      vesRate,
+      unitFinalVes: 0,
+      totalFinalVes: 0,
+      isReady: false,
+    };
+  }
+
   const mainFilamentCost = filamentLines.reduce((sum, l) => sum + l.cost, 0);
   const avgPricePerKg = mainGrams > 0 ? (mainFilamentCost / (mainGrams / 1000)) : (filamentLines[0]?.pricePerKg || 20);
-  const purgeGrams = Math.max(0, num(draft.purgeGrams));
   const purgeCost = (purgeGrams / 1000) * avgPricePerKg;
-  const totalGrams = mainGrams + purgeGrams;
   const materialCost = mainFilamentCost + purgeCost;
 
   // 2. Machine & electricity
-  const electricityRate = Math.max(0, num(draft.electricityRate, brand?.defaultElectricityRate ?? 0.12));
-  const rates = getPrinterHourlyRates(printer, electricityRate);
   const electricityCost = rates.electricityPerHr * totalHours;
   const depreciationCost = rates.depreciationPerHr * totalHours;
   const maintenanceCost = rates.maintenancePerHr * totalHours;
   const machineCost = electricityCost + depreciationCost + maintenanceCost;
 
   // 3. Labor & post-processing
-  const prepMinutes = Math.max(0, num(draft.prepMinutes));
-  const laborRate = Math.max(0, num(draft.laborRate, brand?.defaultLaborRate ?? 5));
-  const flatPostProcess = Math.max(0, num(draft.flatPostProcess));
   const laborCost = (prepMinutes / 60) * laborRate + flatPostProcess;
 
   // 4. Extras & packaging
   const extrasCost = Math.max(0, num(draft.extrasCost));
 
   // 5. Risk / failure reserve
-  const failurePct = Math.max(0, Math.min(80, num(draft.failurePct, brand?.defaultFailurePct ?? 8)));
   const subtotalBeforeRisk = materialCost + machineCost + laborCost + extrasCost;
   const riskCost = subtotalBeforeRisk * (failurePct / 100);
 
@@ -84,7 +140,6 @@ export function calculateCost(draft, printers, brand) {
   const unitBaseCost = subtotalBeforeRisk + riskCost;
 
   // 6. Pricing mode (markup vs real margin)
-  const profitPct = Math.max(0, num(draft.profitPct, brand?.defaultMarkupPct ?? 60));
   const pricingMode = draft.pricingMode === 'margin' ? 'margin' : 'markup';
   let rawSaleUnit = unitBaseCost;
   if (pricingMode === 'margin') {
@@ -109,7 +164,6 @@ export function calculateCost(draft, printers, brand) {
   const effectiveMarkupPct = totalBaseCost > 0 ? (totalProfit / totalBaseCost) * 100 : 0;
   const profitPerHour = totalHours > 0 ? unitProfit / totalHours : 0;
 
-  const vesRate = Math.max(0, num(brand?.vesRate, 0));
   const unitFinalVes = unitFinalPrice * vesRate;
   const totalFinalVes = totalFinalPrice * vesRate;
 
@@ -146,6 +200,7 @@ export function calculateCost(draft, printers, brand) {
     vesRate,
     unitFinalVes,
     totalFinalVes,
+    isReady: true,
   };
 }
 

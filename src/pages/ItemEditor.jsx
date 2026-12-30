@@ -97,6 +97,16 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
   const designUrl = safeExternalUrl(config.sourceUrl);
   const showProduct = Boolean(item) || manualMode || Boolean(extractedModel?.ok);
   const showQuickImport = (!item && !manualMode) || (item && showImport);
+  const missingTime = calc.totalHours <= 0;
+  const missingMaterial = calc.mainGrams <= 0;
+  const readinessMessage =
+    missingTime && missingMaterial
+      ? 'Ingresa el tiempo de impresión y los gramos de material para calcular el costo y el precio.'
+      : missingTime
+        ? 'Ingresa el tiempo de impresión para calcular el costo y el precio.'
+        : missingMaterial
+          ? 'Ingresa los gramos de material para calcular el costo y el precio.'
+          : '';
 
   function updateConfig(patch) {
     setConfig((prev) => ({ ...prev, ...patch }));
@@ -316,6 +326,7 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
 
   function handleSave() {
     if (!Number.isFinite(Number(quantity)) || Number(quantity) < 1) return;
+    if (!calc.isReady) return;
     const finalName = (name || defaultName || 'Producto').trim() || 'Producto';
     const record = buildItemRecord({
       id: item?.id,
@@ -360,7 +371,12 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
         <Button variant="ghost" onClick={onClose}>
           Cancelar
         </Button>
-        <Button variant="primary" onClick={handleSave} disabled={!showProduct}>
+        <Button
+          variant="primary"
+          onClick={handleSave}
+          disabled={!showProduct || !calc.isReady}
+          title={!calc.isReady ? readinessMessage : undefined}
+        >
           {item ? 'Guardar cambios' : 'Agregar a la cotización'}
         </Button>
       </div>
@@ -584,11 +600,13 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
                   <span className="input-suffix">u.</span>
                 </span>
               </label>
-              <div className="quick-price-box">
+              <div className={`quick-price-box ${calc.isReady ? '' : 'is-pending'}`}>
                 <small>Precio de venta por unidad</small>
                 <strong>{formatUsd(calc.unitFinalPrice)}</strong>
                 <span>
-                  Total {formatUsd(calc.totalFinalPrice)} · ganancia {calc.effectiveMarginPct.toFixed(0)}%
+                  {calc.isReady
+                    ? `Total ${formatUsd(calc.totalFinalPrice)} · ganancia ${calc.effectiveMarginPct.toFixed(0)}%`
+                    : 'Esperando datos para calcular'}
                 </span>
               </div>
             </div>
@@ -597,6 +615,12 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
               <span><Layers size={14} aria-hidden="true" /> {calc.totalGrams.toFixed(1)} g</span>
               <span><Printer size={14} aria-hidden="true" /> {calc.printer?.name || 'Impresora estándar'}</span>
             </div>
+            {!calc.isReady ? (
+              <div className="calc-pending-note" role="status">
+                <AlertTriangle size={15} aria-hidden="true" />
+                <span>{readinessMessage}</span>
+              </div>
+            ) : null}
           </section>
         ) : null}
 

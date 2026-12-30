@@ -16,6 +16,7 @@ Herramienta **interna** para el taller de impresión 3D. El flujo está pensado 
   - El campo “Nombre del producto” ya **no se pide** en la vista principal; se usa el título de la página/archivo o un nombre automático (`Producto 1`, `Producto 2`…). Si quieres cambiarlo, está en **Ajustes avanzados**.
   - La cantidad se ajusta con botones `− / +` directamente en la cotización.
   - **Enlace del diseño guardado**: al importar desde una URL, el enlace queda asociado al producto y se muestra como **Ver diseño original** en la cotización y **Abrir diseño** en el pedido (se abre en una pestaña nueva). En productos manuales se puede pegar en **Ajustes avanzados → Link de referencia del diseño**.
+  - **Cálculo seguro en cero**: un producto nuevo arranca con costo, precio, total y ganancia en `$0.00`. No se permite agregarlo a la cotización hasta que tenga tiempo de impresión y gramos de material; así nunca se cotiza por error con valores de ejemplo.
 - **Bandeja de cotizaciones** con estados:
   - `Borrador` → `Enviada` → `Aprobada` (crea el pedido) o `Rechazada`.
   - Resumen por estado, búsqueda y filtros.

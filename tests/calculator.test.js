@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateCost, formatDuration } from '../src/js/calculator.js';
+import {
+  calculateCost,
+  formatDuration,
+  getPrinterHourlyRates,
+  hasCalculationData,
+} from '../src/js/calculator.js';
 import { DEFAULT_BRAND, DEFAULT_PRINTERS } from '../src/js/defaults.js';
 
 const baseDraft = {
@@ -67,9 +72,94 @@ test('respeta redondeo y precio mínimo', () => {
   const rounded = calculateCost({ ...baseDraft, rounding: '0.5' }, DEFAULT_PRINTERS, DEFAULT_BRAND);
   assert.equal(rounded.unitFinalPrice % 0.5, 0);
   const min = calculateCost(
-    { ...baseDraft, hours: 0, minutes: 0, filaments: [], prepMinutes: 0, extrasCost: 1, profitPct: 0, minPrice: 7.25 },
+    {
+      ...baseDraft,
+      hours: 1,
+      minutes: 0,
+      filaments: [{ label: 'PLA', grams: 1, pricePerKg: 20 }],
+      prepMinutes: 0,
+      extrasCost: 1,
+      profitPct: 0,
+      minPrice: 7.25,
+    },
     DEFAULT_PRINTERS,
     DEFAULT_BRAND
   );
   assert.equal(min.unitFinalPrice, 7.25);
+});
+
+test('tarifa por hora: luz + desgaste + mantenimiento', () => {
+  const rates = getPrinterHourlyRates(DEFAULT_PRINTERS[0], 0.12);
+  assert.ok(Math.abs(rates.electricityPerHr - 0.018) < 1e-12); // 150 W / 1000 * 0.12
+  assert.ok(Math.abs(rates.depreciationPerHr - 450 / 3500) < 1e-12);
+  assert.equal(rates.maintenancePerHr, 0.08);
+  assert.ok(Math.abs(rates.totalPerHr - (0.018 + 450 / 3500 + 0.08)) < 1e-12);
+});
+
+test('sin tiempo o sin gramos devuelve costo, precio, total y ganancia en cero', () => {
+  const incompleteDrafts = [
+    { ...baseDraft, hours: 0, minutes: 0 },
+    { ...baseDraft, filaments: [] },
+    { ...baseDraft, filaments: [{ label: 'PETG', grams: 0, pricePerKg: 24 }] },
+    { ...baseDraft, hours: 0, minutes: 0, filaments: [] },
+  ];
+  const moneyFields = [
+    'materialCost',
+    'purgeCost',
+    'electricityCost',
+    'depreciationCost',
+    'maintenanceCost',
+    'machineCost',
+    'laborCost',
+    'riskCost',
+    'unitBaseCost',
+    'unitPreDiscountPrice',
+    'unitFinalPrice',
+    'unitProfit',
+    'totalBaseCost',
+    'totalFinalPrice',
+    'totalProfit',
+    'profitPerHour',
+    'unitFinalVes',
+    'totalFinalVes',
+  ];
+  for (const draft of incompleteDrafts) {
+    assert.equal(hasCalculationData(draft), false);
+    const calc = calculateCost(draft, DEFAULT_PRINTERS, DEFAULT_BRAND);
+    assert.equal(calc.isReady, false);
+    for (const field of moneyFields) assert.equal(calc[field], 0, `${field} debe ser 0`);
+    assert.equal(calc.effectiveMarginPct, 0);
+    assert.equal(calc.effectiveMarkupPct, 0);
+  }
+  assert.equal(hasCalculationData(baseDraft), true);
+  assert.equal(calculateCost(baseDraft, DEFAULT_PRINTERS, DEFAULT_BRAND).isReady, true);
+});
+
+test('la purga usa el precio promedio ponderado de los filamentos', () => {
+  const calc = calculateCost(
+    {
+      ...baseDraft,
+      hours: 1,
+      minutes: 0,
+      filaments: [
+        { label: 'PLA', grams: 100, pricePerKg: 20 },
+        { label: 'PETG', grams: 50, pricePerKg: 30 },
+      ],
+      purgeGrams: 30,
+      prepMinutes: 0,
+      failurePct: 0,
+      electricityRate: 0,
+      pricingMode: 'markup',
+      profitPct: 0,
+      minPrice: 0,
+    },
+    DEFAULT_PRINTERS,
+    DEFAULT_BRAND
+  );
+  // Costo principal: 0.1 kg * 20 + 0.05 kg * 30 = 3.50
+  // Precio promedio: 3.50 / 0.15 kg = 23.333.../kg; purga 30 g = 0.70
+  assert.equal(calc.mainGrams, 150);
+  assert.equal(calc.totalGrams, 180);
+  assert.ok(Math.abs(calc.purgeCost - 0.7) < 1e-9);
+  assert.ok(Math.abs(calc.materialCost - 4.2) < 1e-9);
 });
