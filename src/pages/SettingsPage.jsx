@@ -1,0 +1,524 @@
+import { useEffect, useState } from 'react';
+import {
+  Check,
+  CircleDollarSign,
+  ImagePlus,
+  LogOut,
+  Palette,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  ShieldCheck,
+  SlidersHorizontal,
+} from 'lucide-react';
+import { useApp } from '../context/AppProvider.jsx';
+import { Button, IconButton } from '../components/ui.jsx';
+import { ACCENT_THEMES } from '../js/defaults.js';
+import { formatRateTime } from '../lib/format.js';
+import { resizeImageToDataUrl } from '../lib/images.js';
+import defaultLogoUrl from '../assets/logo.webp';
+
+const SOURCE_LABELS = { manual: 'Manual', bcv: 'BCV', binance: 'P2P', paralelo: 'Paralelo' };
+
+function num(v, fallback = 0) {
+  const n = parseFloat(v);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+export default function SettingsPage() {
+  const {
+    brand,
+    user,
+    member,
+    liveRates,
+    refreshRates,
+    updateBrand,
+    signOut,
+    pushToast,
+  } = useApp();
+  const [form, setForm] = useState({ ...brand });
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [logoBusy, setLogoBusy] = useState(false);
+  const [rateBusy, setRateBusy] = useState(false);
+
+  useEffect(() => {
+    if (!dirty) setForm({ ...brand });
+  }, [brand, dirty]);
+
+  function setField(key, value) {
+    setForm((prev) => ({ ...prev, [key]: value }));
+    setDirty(true);
+  }
+
+  function setNumField(key, value) {
+    setForm((prev) => ({ ...prev, [key]: value === '' ? 0 : num(value, 0) }));
+    setDirty(true);
+  }
+
+  function formatRate(value) {
+    return Number(value || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  async function applySourceRate(source, dataOverride = null) {
+    if (source === 'manual') return true;
+    let data = dataOverride;
+    if (!data) {
+      const known = liveRates[source];
+      if (known) data = liveRates;
+      else data = await refreshRates({ applyActive: false });
+    }
+    const entry = data && data[source];
+    if (entry && Number(entry.rate) > 0) {
+      setForm((prev) => ({
+        ...prev,
+        vesSource: source,
+        vesRate: Number(entry.rate),
+        vesRateUpdatedAt: entry.updatedAt || data.fetchedAt || new Date().toISOString(),
+      }));
+      setDirty(true);
+      return true;
+    }
+    return false;
+  }
+
+  async function handleSourceChange(source) {
+    setForm((prev) => ({ ...prev, vesSource: source }));
+    setDirty(true);
+    if (source === 'manual') return;
+    const ok = await applySourceRate(source);
+    if (!ok) pushToast(`No se pudo obtener la tasa ${SOURCE_LABELS[source] || source}. Revisa tu conexión.`, 'error');
+  }
+
+  async function handleApplyRateCard(source) {
+    const ok = await applySourceRate(source);
+    if (!ok) pushToast(`La tasa ${SOURCE_LABELS[source] || source} no está disponible ahora.`, 'error');
+  }
+
+  async function handleRefreshRates() {
+    setRateBusy(true);
+    try {
+      const data = await refreshRates({ applyActive: false });
+      if (!data?.ok) {
+        pushToast('No se pudieron actualizar las tasas en este momento.', 'error');
+        return;
+      }
+      const source = form.vesSource;
+      if (source && source !== 'manual') {
+        const entry = data[source];
+        if (entry && Number(entry.rate) > 0) {
+          setForm((prev) => ({
+            ...prev,
+            vesRate: Number(entry.rate),
+            vesRateUpdatedAt: entry.updatedAt || data.fetchedAt || new Date().toISOString(),
+          }));
+          setDirty(true);
+        }
+      }
+      const parts = [];
+      if (data.bcv) parts.push(`BCV ${Number(data.bcv.rate).toFixed(2)}`);
+      if (data.binance) parts.push(`P2P ${Number(data.binance.rate).toFixed(2)}`);
+      pushToast(parts.length ? `Tasas actualizadas: ${parts.join(' · ')}` : 'Tasas actualizadas');
+    } finally {
+      setRateBusy(false);
+    }
+  }
+
+  async function handleLogo(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setLogoBusy(true);
+    try {
+      const dataUrl = await resizeImageToDataUrl(file, 220, 0.86);
+      setField('logoDataUrl', dataUrl);
+      pushToast('Logo listo. Pulsa Guardar cambios para aplicarlo.');
+    } catch {
+      pushToast('No se pudo cargar esa imagen.', 'error');
+    } finally {
+      setLogoBusy(false);
+      event.target.value = '';
+    }
+  }
+
+  async function handleSave() {
+    if (!String(form.name || '').trim()) {
+      pushToast('El nombre del negocio no puede estar vacío.', 'error');
+      return;
+    }
+    setSaving(true);
+    try {
+      await updateBrand({
+        ...form,
+        name: String(form.name || '').trim(),
+        whatsapp: String(form.whatsapp || '').replace(/[^\d]/g, ''),
+        vesRate: Math.max(0, num(form.vesRate, 0)),
+      });
+      setDirty(false);
+      pushToast('Ajustes guardados');
+    } catch (err) {
+      pushToast(err?.message || 'No se pudieron guardar los ajustes.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function cancelChanges() {
+    setForm({ ...brand });
+    setDirty(false);
+  }
+
+  const logoSrc = form.logoDataUrl || defaultLogoUrl;
+  const ratesLoading = liveRates.loading || rateBusy;
+  const displayName = member?.displayName || user?.email || 'Usuario';
+
+  return (
+    <div className={`page page-settings ${dirty ? 'has-save-bar' : ''}`}>
+      <header className="page-head">
+        <div>
+          <span className="eyebrow">Configuración del taller</span>
+          <h1>Ajustes</h1>
+          <p>Marca, tasas y valores que comparten todos los pedidos.</p>
+        </div>
+        <Button variant="primary" icon={Save} onClick={handleSave} loading={saving} disabled={!dirty} className="desktop-action">
+          Guardar cambios
+        </Button>
+      </header>
+
+      <div className="settings-stack">
+        <section className="card settings-card">
+          <header className="card-head card-head-compact">
+            <div className="settings-head">
+              <span className="settings-icon">
+                <Palette size={19} aria-hidden="true" />
+              </span>
+              <div>
+                <h2>Marca del negocio</h2>
+                <p>Así se ve tu identidad en la app y en las cotizaciones.</p>
+              </div>
+            </div>
+          </header>
+
+          <div className="brand-preview">
+            <img src={logoSrc} alt="Logo actual" className="brand-preview-img" />
+            <div>
+              <strong>{form.name || 'TRiDY'}</strong>
+              <span>{form.tagline || 'Estudio de Impresión 3D'}</span>
+            </div>
+            <label className="btn btn-secondary btn-sm brand-upload-btn">
+              {logoBusy ? 'Procesando…' : <><ImagePlus size={16} aria-hidden="true" /><span>Cambiar logo</span></>}
+              <input type="file" accept="image/*" className="sr-only" onChange={handleLogo} disabled={logoBusy} />
+            </label>
+            {form.logoDataUrl ? (
+              <IconButton label="Usar logo base" onClick={() => setField('logoDataUrl', '')}>
+                <RotateCcw size={17} />
+              </IconButton>
+            ) : null}
+          </div>
+
+          <div className="form-grid form-grid-2">
+            <label className="field">
+              <span className="field-label">Nombre del negocio</span>
+              <input
+                className="input"
+                type="text"
+                value={form.name || ''}
+                onChange={(e) => setField('name', e.target.value)}
+                placeholder="Ej. Mi Taller 3D"
+              />
+            </label>
+            <label className="field">
+              <span className="field-label">Subtítulo o slogan</span>
+              <input
+                className="input"
+                type="text"
+                value={form.tagline || ''}
+                onChange={(e) => setField('tagline', e.target.value)}
+                placeholder="Ej. Prototipos y regalos personalizados"
+              />
+            </label>
+            <label className="field">
+              <span className="field-label">WhatsApp del negocio</span>
+              <input
+                className="input"
+                type="tel"
+                value={form.whatsapp || ''}
+                onChange={(e) => setField('whatsapp', e.target.value)}
+                placeholder="584121234567"
+              />
+              <span className="field-hint">Con código de país. Se usa para reenviar cotizaciones sin teléfono de cliente.</span>
+            </label>
+            <label className="field">
+              <span className="field-label">Instagram</span>
+              <input
+                className="input"
+                type="text"
+                value={form.instagram || ''}
+                onChange={(e) => setField('instagram', e.target.value)}
+                placeholder="@somostridy"
+              />
+            </label>
+            <div className="field form-span-2">
+              <span className="field-label">Color de acento</span>
+              <div className="accent-row">
+                {ACCENT_THEMES.map((theme) => (
+                  <button
+                    key={theme.id}
+                    type="button"
+                    className={`accent-swatch ${form.accentId === theme.id ? 'active' : ''}`}
+                    style={{ '--swatch': theme.hex }}
+                    onClick={() => setField('accentId', theme.id)}
+                    aria-label={theme.name}
+                    aria-pressed={form.accentId === theme.id}
+                    title={theme.name}
+                  >
+                    {form.accentId === theme.id ? <Check size={16} aria-hidden="true" /> : null}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label className="field form-span-2">
+              <span className="field-label">Nota al pie de la cotización</span>
+              <textarea
+                className="textarea"
+                rows={2}
+                value={form.quoteFooter || ''}
+                onChange={(e) => setField('quoteFooter', e.target.value)}
+              />
+            </label>
+          </div>
+        </section>
+
+        <section className="card settings-card">
+          <header className="card-head card-head-compact">
+            <div className="settings-head">
+              <span className="settings-icon">
+                <CircleDollarSign size={19} aria-hidden="true" />
+              </span>
+              <div>
+                <h2>Moneda y tasa de cambio</h2>
+                <p>Referencia para convertir los presupuestos a bolívares.</p>
+              </div>
+            </div>
+            <button type="button" className="mini-link-btn" onClick={handleRefreshRates} disabled={ratesLoading}>
+              <RefreshCw size={14} className={ratesLoading ? 'spin' : ''} aria-hidden="true" />
+              {ratesLoading ? 'Actualizando…' : 'Actualizar tasas'}
+            </button>
+          </header>
+
+          <div className="toggle-row">
+            <div>
+              <strong>Mostrar equivalente en bolívares</strong>
+              <span>Aparece en resúmenes y en la cotización del cliente.</span>
+            </div>
+            <button
+              type="button"
+              className={`switch ${form.showVes ? 'on' : ''}`}
+              role="switch"
+              aria-checked={Boolean(form.showVes)}
+              aria-label="Mostrar equivalente en bolívares"
+              onClick={() => setField('showVes', !form.showVes)}
+            >
+              <span />
+            </button>
+          </div>
+
+          <div className="rate-grid">
+            {[
+              { id: 'bcv', title: 'BCV Oficial', entry: liveRates.bcv, sub: liveRates.bcv?.updatedAt ? `Act. ${formatRateTime(liveRates.bcv.updatedAt)}` : 'Toca para aplicar' },
+              {
+                id: 'binance',
+                title: 'Binance P2P',
+                entry: liveRates.binance,
+                sub: liveRates.binance
+                  ? [liveRates.binance.buy ? `Compra ${Number(liveRates.binance.buy).toFixed(2)}` : '', liveRates.binance.sell ? `Venta ${Number(liveRates.binance.sell).toFixed(2)}` : ''].filter(Boolean).join(' · ')
+                  : 'Toca para aplicar',
+              },
+            ].map((card) => (
+              <button
+                key={card.id}
+                type="button"
+                className={`rate-card ${form.vesSource === card.id ? 'active' : ''}`}
+                disabled={!card.entry}
+                onClick={() => handleApplyRateCard(card.id)}
+              >
+                <span className="rate-card-title">
+                  {card.title}
+                  {form.vesSource === card.id ? <span className="rate-active-dot" aria-hidden="true" /> : null}
+                </span>
+                <strong>{card.entry ? `${form.vesLabel || 'Bs.'} ${formatRate(card.entry.rate)}` : liveRates.loading ? 'Cargando…' : 'No disponible'}</strong>
+                <small>{card.sub}</small>
+              </button>
+            ))}
+          </div>
+          {liveRates.paralelo ? (
+            <button
+              type="button"
+              className={`rate-paralelo ${form.vesSource === 'paralelo' ? 'active' : ''}`}
+              onClick={() => handleApplyRateCard('paralelo')}
+            >
+              <span>Paralelo (referencia)</span>
+              <strong>{form.vesLabel || 'Bs.'} {formatRate(liveRates.paralelo.rate)}</strong>
+            </button>
+          ) : null}
+          {liveRates.error ? <p className="form-error-inline">{liveRates.error}</p> : null}
+          {liveRates.warnings?.length ? <p className="form-hint">{liveRates.warnings.join(' ')}</p> : null}
+
+          <div className="form-grid form-grid-3 rate-fields">
+            <label className="field">
+              <span className="field-label">Fuente activa</span>
+              <select className="select" value={form.vesSource || 'manual'} onChange={(e) => handleSourceChange(e.target.value)}>
+                <option value="manual">Manual</option>
+                <option value="bcv">BCV Oficial</option>
+                <option value="binance">Binance P2P</option>
+                <option value="paralelo">Paralelo</option>
+              </select>
+            </label>
+            <label className="field">
+              <span className="field-label">Tasa (Bs. por $1)</span>
+              <input
+                className="input"
+                type="number"
+                min="0"
+                step="0.01"
+                value={form.vesRate}
+                onChange={(e) => {
+                  setForm((prev) => ({ ...prev, vesRate: e.target.value === '' ? 0 : num(e.target.value, 0), vesSource: 'manual', vesRateUpdatedAt: new Date().toISOString() }));
+                  setDirty(true);
+                }}
+              />
+              <span className="field-hint">
+                {form.vesRateUpdatedAt ? `Actualizada ${formatRateTime(form.vesRateUpdatedAt)}` : 'Sin actualización registrada'}
+              </span>
+            </label>
+            <label className="field">
+              <span className="field-label">Etiqueta de moneda</span>
+              <input
+                className="input"
+                type="text"
+                value={form.vesLabel || ''}
+                onChange={(e) => setField('vesLabel', e.target.value)}
+                placeholder="Bs."
+              />
+            </label>
+          </div>
+        </section>
+
+        <section className="card settings-card">
+          <header className="card-head card-head-compact">
+            <div className="settings-head">
+              <span className="settings-icon">
+                <SlidersHorizontal size={19} aria-hidden="true" />
+              </span>
+              <div>
+                <h2>Valores por defecto</h2>
+                <p>Se cargan al crear un producto nuevo. Los pedidos existentes conservan su cálculo.</p>
+              </div>
+            </div>
+          </header>
+          <div className="form-grid form-grid-3">
+            <label className="field">
+              <span className="field-label">Electricidad</span>
+              <span className="input-suffix-wrap">
+                <input className="input" type="number" min="0" step="0.01" value={form.defaultElectricityRate} onChange={(e) => setNumField('defaultElectricityRate', e.target.value)} />
+                <span className="input-suffix">$/kWh</span>
+              </span>
+            </label>
+            <label className="field">
+              <span className="field-label">Mano de obra</span>
+              <span className="input-suffix-wrap">
+                <input className="input" type="number" min="0" step="0.5" value={form.defaultLaborRate} onChange={(e) => setNumField('defaultLaborRate', e.target.value)} />
+                <span className="input-suffix">$/h</span>
+              </span>
+            </label>
+            <label className="field">
+              <span className="field-label">Reserva por fallo</span>
+              <span className="input-suffix-wrap">
+                <input className="input" type="number" min="0" max="80" step="1" value={form.defaultFailurePct} onChange={(e) => setNumField('defaultFailurePct', e.target.value)} />
+                <span className="input-suffix">%</span>
+              </span>
+            </label>
+            <label className="field">
+              <span className="field-label">Ganancia inicial</span>
+              <span className="input-suffix-wrap">
+                <input className="input" type="number" min="0" step="5" value={form.defaultMarkupPct} onChange={(e) => setNumField('defaultMarkupPct', e.target.value)} />
+                <span className="input-suffix">%</span>
+              </span>
+            </label>
+            <label className="field">
+              <span className="field-label">Modo inicial</span>
+              <select className="select" value={form.defaultPricingMode || 'markup'} onChange={(e) => setField('defaultPricingMode', e.target.value)}>
+                <option value="markup">Markup sobre costo</option>
+                <option value="margin">Margen sobre venta</option>
+              </select>
+            </label>
+            <label className="field">
+              <span className="field-label">Redondeo inicial</span>
+              <select className="select" value={form.defaultRounding || '0.5'} onChange={(e) => setField('defaultRounding', e.target.value)}>
+                <option value="none">Exacto</option>
+                <option value="0.5">$0.50</option>
+                <option value="1">$1</option>
+                <option value="5">$5</option>
+              </select>
+            </label>
+            <label className="field">
+              <span className="field-label">Precio mínimo</span>
+              <span className="input-prefix-wrap">
+                <span className="input-prefix">$</span>
+                <input className="input" type="number" min="0" step="0.5" value={form.defaultMinPrice} onChange={(e) => setNumField('defaultMinPrice', e.target.value)} />
+              </span>
+            </label>
+            <label className="field">
+              <span className="field-label">Purga por defecto</span>
+              <span className="input-suffix-wrap">
+                <input className="input" type="number" min="0" step="0.5" value={form.defaultPurgeGrams} onChange={(e) => setNumField('defaultPurgeGrams', e.target.value)} />
+                <span className="input-suffix">g</span>
+              </span>
+            </label>
+            <label className="field">
+              <span className="field-label">Preparación por defecto</span>
+              <span className="input-suffix-wrap">
+                <input className="input" type="number" min="0" step="5" value={form.defaultPrepMinutes} onChange={(e) => setNumField('defaultPrepMinutes', e.target.value)} />
+                <span className="input-suffix">min</span>
+              </span>
+            </label>
+          </div>
+        </section>
+
+        <section className="card settings-card account-card">
+          <div className="account-copy">
+            <span className="settings-icon">
+              <ShieldCheck size={19} aria-hidden="true" />
+            </span>
+            <div>
+              <h2>Cuenta y acceso</h2>
+              <p>
+                Sesión iniciada como <strong>{user?.email}</strong>
+                {member?.displayName ? ` · ${displayName}` : ''}. Los datos se comparten entre los miembros autorizados del taller.
+              </p>
+            </div>
+          </div>
+          <Button variant="secondary" icon={LogOut} onClick={signOut}>
+            Cerrar sesión
+          </Button>
+        </section>
+      </div>
+
+      {dirty ? (
+        <div className="save-bar">
+          <div className="save-bar-copy">
+            <small>Cambios sin guardar</small>
+            <strong>Ajustes del taller</strong>
+          </div>
+          <div className="save-bar-actions">
+            <Button variant="ghost" onClick={cancelChanges} disabled={saving}>
+              Descartar
+            </Button>
+            <Button variant="primary" icon={Save} onClick={handleSave} loading={saving}>
+              Guardar cambios
+            </Button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

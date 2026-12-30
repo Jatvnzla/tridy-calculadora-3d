@@ -1,0 +1,47 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildOrderQuote, formatOrderNumber } from '../src/js/quote.js';
+import { DEFAULT_BRAND } from '../src/js/defaults.js';
+
+const order = {
+  orderNumber: 7,
+  clientName: 'María',
+  title: 'Pedido de cumpleaños',
+  discountPct: 10,
+};
+const items = [
+  { name: 'Lámpara luna', quantity: 2, summary: { unitFinalPrice: 10 }, config: { extrasNote: 'Caja de regalo' } },
+  { name: 'Organizador', quantity: 1, summary: { unitFinalPrice: 15 }, config: {} },
+];
+
+test('formatOrderNumber rellena a cuatro dígitos', () => {
+  assert.equal(formatOrderNumber(7), '#0007');
+  assert.equal(formatOrderNumber(12345), '#12345');
+  assert.equal(formatOrderNumber(null), '#----');
+});
+
+test('buildOrderQuote incluye todos los productos, descuento, total y bolívares', () => {
+  const text = buildOrderQuote(order, items, { ...DEFAULT_BRAND, vesRate: 50 });
+  assert.match(text, /Pedido #0007/);
+  assert.match(text, /Lámpara luna\* ×2/);
+  assert.match(text, /Organizador\*/);
+  assert.match(text, /Caja de regalo/);
+  assert.match(text, /Subtotal: \$35\.00/);
+  assert.match(text, /Descuento \(10%\): -\$3\.50/);
+  assert.match(text, /Total: \$31\.50/);
+  assert.match(text, /Bs\. 1\.575,00/);
+  assert.match(text, /3 unidades en total/);
+  assert.match(text, /Instagram: @somostridy/);
+});
+
+test('buildOrderQuote no expone costos internos ni ganancias', () => {
+  const text = buildOrderQuote(order, items, DEFAULT_BRAND);
+  assert.doesNotMatch(text, /Costo base|Ganancia|margen|markup|mano de obra/i);
+});
+
+test('buildOrderQuote funciona sin descuento y con un solo producto', () => {
+  const text = buildOrderQuote({ orderNumber: 8, clientName: 'Luis', discountPct: 0 }, [items[1]], DEFAULT_BRAND);
+  assert.doesNotMatch(text, /Subtotal:/);
+  assert.match(text, /Total: \$15\.00/);
+  assert.match(text, /1 unidad en total/);
+});

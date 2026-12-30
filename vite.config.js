@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
 import { extractModelFromUrl } from './src/js/extractCore.js';
 import { fetchExchangeRates } from './src/js/ratesCore.js';
 
@@ -51,7 +52,7 @@ function localExtractMiddleware() {
 }
 
 export default defineConfig({
-  plugins: [localExtractMiddleware()],
+  plugins: [react(), localExtractMiddleware()],
   build: {
     outDir: 'dist',
     emptyOutDir: true,

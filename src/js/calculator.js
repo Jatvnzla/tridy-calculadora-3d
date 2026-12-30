@@ -179,6 +179,7 @@ export function formatDuration(totalSeconds) {
   const sec = Math.max(0, Math.round(totalSeconds || 0));
   const h = Math.floor(sec / 3600);
   const m = Math.round((sec % 3600) / 60);
+  if (m === 60) return `${h + 1} h`;
   if (h === 0) return `${m} min`;
   if (m === 0) return `${h} h`;
   return `${h} h ${m} min`;
