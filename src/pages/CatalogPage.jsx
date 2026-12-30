@@ -441,7 +441,7 @@ export default function CatalogPage() {
               <input
                 className="input"
                 type="number"
-                min="1"
+                min="100"
                 step="100"
                 required
                 value={printerForm.lifeHours}
