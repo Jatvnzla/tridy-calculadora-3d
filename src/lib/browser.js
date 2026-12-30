@@ -29,3 +29,19 @@ export async function copyToClipboard(text) {
 export function whatsappPhone(phone = '') {
   return String(phone || '').replace(/[^\d]/g, '');
 }
+
+/**
+ * Devuelve una URL http/https segura para abrir como referencia externa.
+ * Evita enlaces javascript:, data: o valores inválidos guardados por error.
+ */
+export function safeExternalUrl(value = '') {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+    return url.href;
+  } catch {
+    return '';
+  }
+}
