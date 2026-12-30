@@ -2,8 +2,6 @@
 -- Migración inicial: miembros, ajustes de marca, catálogo, pedidos e ítems.
 -- Segura para ejecutar en un proyecto nuevo de Supabase desde el SQL Editor.
 
-create extension if not exists pgcrypto;
-
 -- ---------- Utilidades ----------
 create or replace function public.set_updated_at()
 returns trigger
