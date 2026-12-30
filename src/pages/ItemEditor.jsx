@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ClipboardPaste,
   Clock,
+  ExternalLink,
   FileBox,
   Layers,
   Link2,
@@ -19,6 +20,7 @@ import { Button, IconButton, Modal, Segmented } from '../components/ui.jsx';
 import { calculateCost, formatDuration, formatUsd, getPrinterHourlyRates } from '../js/calculator.js';
 import { buildItemRecord, createDefaultItemConfig, applyProfileToConfig, uid } from '../js/itemHelpers.js';
 import { parsePastedText, parseThreeMfFile } from '../js/smartParser.js';
+import { safeExternalUrl } from '../lib/browser.js';
 
 function toNum(v, fallback = 0) {
   const n = parseFloat(v);
@@ -92,6 +94,7 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
   const selectedPrinter = printers.find((p) => p.id === config.printerId) || printers[0] || null;
   const hourly = getPrinterHourlyRates(selectedPrinter, brand.defaultElectricityRate);
   const displayName = (name || defaultName || 'Producto').trim();
+  const designUrl = safeExternalUrl(config.sourceUrl);
   const showProduct = Boolean(item) || manualMode || Boolean(extractedModel?.ok);
   const showQuickImport = (!item && !manualMode) || (item && showImport);
 
@@ -189,8 +192,11 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
           setName(data.title);
           setManualMode(true);
         }
-        if (data.coverUrl) updateConfig({ coverUrl: data.coverUrl });
-        if (data.license) updateConfig({ license: data.license });
+        updateConfig({
+          sourceUrl: data.url || cleanUrl,
+          ...(data.coverUrl ? { coverUrl: data.coverUrl } : {}),
+          ...(data.license ? { license: data.license } : {}),
+        });
         setImportStatus({
           kind: 'warn',
           blocked: true,
@@ -516,6 +522,7 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
                   setManualMode(true);
                   setShowAdvanced(true);
                   if (!name.trim()) setName(defaultName);
+                  if (sourceUrl.trim()) updateConfig({ sourceUrl: sourceUrl.trim() });
                 }}
               >
                 Prefiero ingresar los datos manualmente
@@ -534,6 +541,18 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
                 <small>Producto</small>
                 <h3>{displayName}</h3>
                 <p>El nombre se toma automáticamente; puedes cambiarlo en ajustes avanzados.</p>
+                {designUrl ? (
+                  <a
+                    className="design-link quick-design-link"
+                    href={designUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={`Abrir diseño original: ${designUrl}`}
+                  >
+                    <ExternalLink size={13} aria-hidden="true" />
+                    Abrir diseño guardado
+                  </a>
+                ) : null}
               </div>
               {item ? (
                 <button
@@ -607,6 +626,20 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                     />
+                  </label>
+                  <label className="field form-span-2">
+                    <span className="field-label">Link de referencia del diseño</span>
+                    <input
+                      className="input"
+                      type="url"
+                      inputMode="url"
+                      placeholder="https://makerworld.com/en/models/..."
+                      value={config.sourceUrl || ''}
+                      onChange={(e) => updateConfig({ sourceUrl: e.target.value })}
+                    />
+                    <span className="field-hint">
+                      Se guarda con el producto para abrirlo cuando vayas a imprimir. También puedes pegarlo aquí manualmente.
+                    </span>
                   </label>
                 </div>
                 <div className="form-divider" />

@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   ChevronDown,
+  ExternalLink,
   FileText,
   Minus,
   Pencil,
@@ -19,6 +20,7 @@ import ItemEditor from './ItemEditor.jsx';
 import { formatDuration, formatUsd, formatVes } from '../js/calculator.js';
 import { computeOrderTotals, getItemUnitPrice } from '../js/orderMath.js';
 import { formatOrderNumber } from '../js/quote.js';
+import { safeExternalUrl } from '../lib/browser.js';
 
 function draftFromQuote(quote) {
   return {
@@ -304,6 +306,7 @@ export default function QuoteBuilderPage({ quoteId = null, onNavigate, registerN
                   const qty = Math.max(1, Number(item.quantity) || 1);
                   const unit = getItemUnitPrice(item);
                   const summary = item.summary || {};
+                  const designUrl = safeExternalUrl(item.config?.sourceUrl);
                   return (
                     <article key={item.id} className="quote-draft-item">
                       <div className="quote-draft-main">
@@ -318,6 +321,18 @@ export default function QuoteBuilderPage({ quoteId = null, onNavigate, registerN
                             {summary.printerName ? ` · ${summary.printerName}` : ''}
                           </p>
                           {item.config?.extrasNote ? <small>Incluye: {item.config.extrasNote}</small> : null}
+                          {designUrl ? (
+                            <a
+                              className="design-link quote-design-link"
+                              href={designUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={`Abrir diseño original: ${designUrl}`}
+                            >
+                              <ExternalLink size={13} aria-hidden="true" />
+                              Ver diseño original
+                            </a>
+                          ) : null}
                         </div>
                         <div className="qty-stepper" role="group" aria-label={`Cantidad de ${item.name}`}>
                           <button

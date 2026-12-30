@@ -7,6 +7,7 @@ import {
   ChevronDown,
   Clock,
   Copy,
+  ExternalLink,
   MessageCircle,
   Pencil,
   Phone,
@@ -37,7 +38,7 @@ import {
 } from '../js/orderMath.js';
 import { buildOrderQuote, formatOrderNumber } from '../js/quote.js';
 import { formatDateTime, formatDueDate } from '../lib/format.js';
-import { copyToClipboard, openWhatsapp, whatsappPhone } from '../lib/browser.js';
+import { copyToClipboard, openWhatsapp, safeExternalUrl, whatsappPhone } from '../lib/browser.js';
 
 function draftFromOrder(order) {
   if (!order) {
@@ -162,6 +163,7 @@ export function ItemCard({ item, index, editing, expanded, onToggleExpand, onEdi
   const summary = item.summary || {};
   const qty = Math.max(1, Number(item.quantity) || 1);
   const unit = getItemUnitPrice(item);
+  const designUrl = safeExternalUrl(item.config?.sourceUrl);
   return (
     <article className="order-item">
       <div className="order-item-main">
@@ -198,15 +200,29 @@ export function ItemCard({ item, index, editing, expanded, onToggleExpand, onEdi
       </div>
       {item.config?.extrasNote ? <p className="order-item-note">Incluye: {item.config.extrasNote}</p> : null}
       <div className="order-item-actions">
-        <button
-          type="button"
-          className={`text-btn ${expanded ? 'open' : ''}`}
-          onClick={onToggleExpand}
-          aria-expanded={expanded}
-        >
-          <ChevronDown size={15} aria-hidden="true" />
-          {expanded ? 'Ocultar desglose' : 'Ver desglose interno'}
-        </button>
+        <div className="order-item-action-left">
+          <button
+            type="button"
+            className={`text-btn ${expanded ? 'open' : ''}`}
+            onClick={onToggleExpand}
+            aria-expanded={expanded}
+          >
+            <ChevronDown size={15} aria-hidden="true" />
+            {expanded ? 'Ocultar desglose' : 'Ver desglose interno'}
+          </button>
+          {designUrl ? (
+            <a
+              className="design-link"
+              href={designUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={`Abrir diseño original: ${designUrl}`}
+            >
+              <ExternalLink size={14} aria-hidden="true" />
+              Abrir diseño
+            </a>
+          ) : null}
+        </div>
         {editing ? (
           <div className="order-item-buttons">
             <IconButton label={`Editar ${item.name}`} onClick={onEdit}>
