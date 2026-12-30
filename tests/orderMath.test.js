@@ -36,6 +36,16 @@ test('computeOrderTotals limita el descuento entre 0 y 90', () => {
   assert.equal(computeOrderTotals(items, 250).discountPct, 90);
 });
 
+test('computeOrderTotals redondea descuento, total y ganancia a centavos', () => {
+  const totals = computeOrderTotals([item('a', 1, 10, 20.5)], 5);
+  assert.equal(totals.subtotal, 20.5);
+  assert.equal(totals.discountAmount, 1.03);
+  assert.equal(totals.total, 19.47);
+  assert.equal(totals.totalCost, 10);
+  assert.equal(totals.profit, 9.47);
+  assert.equal(Math.round(totals.total * 1014.43 * 100) / 100, 19750.95);
+});
+
 test('sortOrders ordena por prioridad, luego fecha de entrega y deja entregados al final', () => {
   const orders = [
     { id: 'delivered', productionStatus: 'entregado', priority: 'urgente', dueDate: '2026-01-01', deliveredAt: '2026-01-05T10:00:00Z' },

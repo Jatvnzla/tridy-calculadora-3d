@@ -1,4 +1,4 @@
-import { formatUsd, formatVes } from './calculator.js';
+import { formatMoney, formatVes } from './calculator.js';
 import { computeOrderTotals } from './orderMath.js';
 
 export function formatOrderNumber(orderNumber) {
@@ -40,10 +40,10 @@ export function buildQuoteMessage(order, items = [], brand = {}) {
       const unit = Math.max(0, Number(item?.summary?.unitFinalPrice) || 0);
       const name = (item.name || 'Producto').trim();
       if (qty > 1) {
-        lines.push(`${idx + 1}. *${name}* ×${qty} — *${formatUsd(unit * qty)}*`);
-        lines.push(`   ${formatUsd(unit)} c/u`);
+        lines.push(`${idx + 1}. *${name}* ×${qty} — *${formatMoney(unit * qty)}*`);
+        lines.push(`   ${formatMoney(unit)} c/u`);
       } else {
-        lines.push(`${idx + 1}. *${name}* — *${formatUsd(unit)}*`);
+        lines.push(`${idx + 1}. *${name}* — *${formatMoney(unit)}*`);
       }
       const included = (item?.config?.extrasNote || '').trim();
       if (included) lines.push(`   _Incluye: ${included}_`);
@@ -51,14 +51,14 @@ export function buildQuoteMessage(order, items = [], brand = {}) {
   }
   lines.push('');
   if (totals.discountAmount > 0) {
-    lines.push(`Subtotal: ${formatUsd(totals.subtotal)}`);
-    lines.push(`Descuento (${totals.discountPct}%): -${formatUsd(totals.discountAmount)}`);
+    lines.push(`Subtotal: ${formatMoney(totals.subtotal)}`);
+    lines.push(`Descuento (${totals.discountPct}%): -${formatMoney(totals.discountAmount)}`);
   }
-  lines.push(`💰 *Total: ${formatUsd(totals.total)}*`);
+  lines.push(`💰 *Total: ${formatMoney(totals.total)}*`);
   if (brand?.showVes && Number(brand?.vesRate) > 0) {
     const label = brand?.vesLabel || 'Bs.';
     lines.push(`💵 *En ${label}:* ${formatVes(totals.total * Number(brand.vesRate), label)}`);
-    lines.push(`_Referencia a tasa ${Number(brand.vesRate).toFixed(2)} Bs./USD_`);
+    lines.push(`_Referencia a tasa ${Number(brand.vesRate).toFixed(2)} Bs./EUR_`);
   }
   lines.push('');
   lines.push(`📦 ${totals.units} ${totals.units === 1 ? 'unidad' : 'unidades'} en total`);

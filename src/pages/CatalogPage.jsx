@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppProvider.jsx';
 import { Badge, Button, ConfirmDialog, IconButton, Modal, Segmented } from '../components/ui.jsx';
-import { formatUsd, getPrinterHourlyRates } from '../js/calculator.js';
+import { formatMoney, getPrinterHourlyRates } from '../js/calculator.js';
 
 const FILAMENT_TYPES = ['PLA', 'PLA+', 'PETG', 'ABS', 'ASA', 'TPU', 'PLA-CF', 'PETG-CF', 'PA', 'PC', 'Resina'];
 
@@ -208,7 +208,7 @@ export default function CatalogPage() {
                 <div className="catalog-price-row">
                   <div>
                     <small>Precio</small>
-                    <strong>{formatUsd(sp.pricePerKg)}<span>/kg</span></strong>
+                    <strong>{formatMoney(sp.pricePerKg)}<span>/kg</span></strong>
                   </div>
                   <div>
                     <small>Costo por gramo</small>
@@ -253,21 +253,21 @@ export default function CatalogPage() {
                 </div>
                 <div className="printer-rate-hero">
                   <small>Costo de operación</small>
-                  <strong>{formatUsd(rates.totalPerHr)}<span>/h</span></strong>
+                  <strong>{formatMoney(rates.totalPerHr)}<span>/h</span></strong>
                 </div>
                 <div className="printer-rate-breakdown">
                   <span>
-                    <TrendingUp size={14} aria-hidden="true" /> Desgaste <strong>{formatUsd(rates.depreciationPerHr)}/h</strong>
+                    <TrendingUp size={14} aria-hidden="true" /> Desgaste <strong>{formatMoney(rates.depreciationPerHr)}/h</strong>
                   </span>
                   <span>
-                    <Clock size={14} aria-hidden="true" /> Luz <strong>{formatUsd(rates.electricityPerHr)}/h</strong>
+                    <Clock size={14} aria-hidden="true" /> Luz <strong>{formatMoney(rates.electricityPerHr)}/h</strong>
                   </span>
                   <span>
-                    <ShoppingBag size={14} aria-hidden="true" /> Mant. <strong>{formatUsd(rates.maintenancePerHr)}/h</strong>
+                    <ShoppingBag size={14} aria-hidden="true" /> Mant. <strong>{formatMoney(rates.maintenancePerHr)}/h</strong>
                   </span>
                 </div>
                 <div className="printer-meta">
-                  <span>Equipo {formatUsd(p.price)}</span>
+                  <span>Equipo {formatMoney(p.price)}</span>
                   <span>Vida útil {Number(p.lifeHours).toLocaleString('es-VE')} h</span>
                 </div>
               </article>
@@ -340,7 +340,7 @@ export default function CatalogPage() {
           <label className="field">
             <span className="field-label">Precio por kg</span>
             <span className="input-prefix-wrap">
-              <span className="input-prefix">$</span>
+              <span className="input-prefix">€</span>
               <input
                 className="input"
                 type="number"
@@ -351,7 +351,7 @@ export default function CatalogPage() {
                 onChange={(e) => setFilamentModal((prev) => ({ ...prev, form: { ...prev.form, pricePerKg: e.target.value } }))}
               />
             </span>
-            <span className="field-hint">Equivale a {formatUsd(filamentSpoolPrice)} por bobina de {num(filamentForm.spoolGrams, 1000)} g.</span>
+            <span className="field-hint">Equivale a {formatMoney(filamentSpoolPrice)} por bobina de {num(filamentForm.spoolGrams, 1000)} g.</span>
           </label>
           <label className="field">
             <span className="field-label">Peso de la bobina</span>
@@ -423,7 +423,7 @@ export default function CatalogPage() {
           <label className="field">
             <span className="field-label">Precio del equipo</span>
             <span className="input-prefix-wrap">
-              <span className="input-prefix">$</span>
+              <span className="input-prefix">€</span>
               <input
                 className="input"
                 type="number"
@@ -464,16 +464,16 @@ export default function CatalogPage() {
                   setPrinterModal((prev) => ({ ...prev, form: { ...prev.form, maintenancePerHour: e.target.value } }))
                 }
               />
-              <span className="input-suffix">$/h</span>
+              <span className="input-suffix">€/h</span>
             </span>
           </label>
           <div className="form-preview-box form-span-2">
             <small>Vista previa del costo por hora</small>
-            <strong>{formatUsd(printerPreviewRates.totalPerHr)}/h</strong>
+            <strong>{formatMoney(printerPreviewRates.totalPerHr)}/h</strong>
             <span>
-              Luz {formatUsd(printerPreviewRates.electricityPerHr)} · Desgaste{' '}
-              {formatUsd(printerPreviewRates.depreciationPerHr)} · Mantenimiento{' '}
-              {formatUsd(printerPreviewRates.maintenancePerHr)}
+              Luz {formatMoney(printerPreviewRates.electricityPerHr)} · Desgaste{' '}
+              {formatMoney(printerPreviewRates.depreciationPerHr)} · Mantenimiento{' '}
+              {formatMoney(printerPreviewRates.maintenancePerHr)}
             </span>
           </div>
         </form>

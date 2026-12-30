@@ -21,7 +21,7 @@ import {
 import { useApp } from '../context/AppProvider.jsx';
 import { Badge, Button, ConfirmDialog, EmptyState, IconButton } from '../components/ui.jsx';
 import ItemEditor from './ItemEditor.jsx';
-import { formatDuration, formatUsd, formatVes } from '../js/calculator.js';
+import { formatDuration, formatMoney, formatVes } from '../js/calculator.js';
 import {
   getPaymentStatus,
   getPriority,
@@ -194,8 +194,8 @@ export function ItemCard({ item, index, editing, expanded, onToggleExpand, onEdi
           </div>
         </div>
         <div className="order-item-price">
-          <strong>{formatUsd(unit * qty)}</strong>
-          {qty > 1 ? <small>{formatUsd(unit)} c/u</small> : null}
+          <strong>{formatMoney(unit * qty)}</strong>
+          {qty > 1 ? <small>{formatMoney(unit)} c/u</small> : null}
         </div>
       </div>
       {item.config?.extrasNote ? <p className="order-item-note">Incluye: {item.config.extrasNote}</p> : null}
@@ -241,27 +241,27 @@ export function ItemCard({ item, index, editing, expanded, onToggleExpand, onEdi
         <div className="item-breakdown">
           <div className="breakdown-grid">
             <span>
-              Material <strong>{formatUsd(summary.materialCost || 0)}</strong>
+              Material <strong>{formatMoney(summary.materialCost || 0)}</strong>
             </span>
             <span>
-              Máquina y luz <strong>{formatUsd(summary.machineCost || 0)}</strong>
+              Máquina y luz <strong>{formatMoney(summary.machineCost || 0)}</strong>
             </span>
             <span>
-              Mano de obra <strong>{formatUsd(summary.laborCost || 0)}</strong>
+              Mano de obra <strong>{formatMoney(summary.laborCost || 0)}</strong>
             </span>
             <span>
-              Extras <strong>{formatUsd(summary.extrasCost || 0)}</strong>
+              Extras <strong>{formatMoney(summary.extrasCost || 0)}</strong>
             </span>
             <span>
-              Riesgo ({Number(summary.failurePct || 0)}%) <strong>{formatUsd(summary.riskCost || 0)}</strong>
+              Riesgo ({Number(summary.failurePct || 0)}%) <strong>{formatMoney(summary.riskCost || 0)}</strong>
             </span>
             <span>
-              Costo / u. <strong>{formatUsd(summary.unitBaseCost || 0)}</strong>
+              Costo / u. <strong>{formatMoney(summary.unitBaseCost || 0)}</strong>
             </span>
           </div>
           <div className="breakdown-profit">
             <span>
-              Ganancia / u. <strong>{formatUsd(summary.unitProfit || 0)}</strong>
+              Ganancia / u. <strong>{formatMoney(summary.unitProfit || 0)}</strong>
             </span>
             <span>
               Margen <strong>{Number(summary.effectiveMarginPct || 0).toFixed(1)}%</strong>
@@ -764,17 +764,17 @@ export default function OrderDetailPage({ orderId, onNavigate, registerNavGuard 
             <div className="summary-lines">
               <div>
                 <span>Subtotal</span>
-                <strong>{formatUsd(totals.subtotal)}</strong>
+                <strong>{formatMoney(totals.subtotal)}</strong>
               </div>
               {totals.discountAmount > 0 ? (
                 <div className="discount-line">
                   <span>Descuento ({totals.discountPct}%)</span>
-                  <strong>-{formatUsd(totals.discountAmount)}</strong>
+                  <strong>-{formatMoney(totals.discountAmount)}</strong>
                 </div>
               ) : null}
               <div className="summary-total-line">
                 <span>Total del pedido</span>
-                <strong>{formatUsd(totals.total)}</strong>
+                <strong>{formatMoney(totals.total)}</strong>
               </div>
               {brand.showVes && Number(brand.vesRate) > 0 ? (
                 <div className="summary-ves-line">
@@ -791,11 +791,11 @@ export default function OrderDetailPage({ orderId, onNavigate, registerNavGuard 
               <div className="internal-grid">
                 <div>
                   <small>Costo estimado</small>
-                  <strong>{formatUsd(totals.totalCost)}</strong>
+                  <strong>{formatMoney(totals.totalCost)}</strong>
                 </div>
                 <div>
                   <small>Ganancia estimada</small>
-                  <strong className={totals.profit >= 0 ? 'green-text' : 'red-text'}>{formatUsd(totals.profit)}</strong>
+                  <strong className={totals.profit >= 0 ? 'green-text' : 'red-text'}>{formatMoney(totals.profit)}</strong>
                 </div>
                 <div>
                   <small>Margen</small>
@@ -853,7 +853,7 @@ export default function OrderDetailPage({ orderId, onNavigate, registerNavGuard 
         <div className="save-bar">
           <div className="save-bar-copy">
             <small>{isNew ? 'Nuevo pedido' : 'Editando pedido'}</small>
-            <strong>{formatUsd(totals.total)} · {items.length} {items.length === 1 ? 'producto' : 'productos'}</strong>
+            <strong>{formatMoney(totals.total)} · {items.length} {items.length === 1 ? 'producto' : 'productos'}</strong>
           </div>
           <div className="save-bar-actions">
             <Button

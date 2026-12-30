@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   calculateCost,
   formatDuration,
+  formatMoney,
   getPrinterHourlyRates,
   hasCalculationData,
 } from '../src/js/calculator.js';
@@ -36,6 +37,13 @@ test('formatDuration arrastra correctamente los minutos a horas', () => {
   assert.equal(formatDuration(3660), '1 h 1 min');
   assert.equal(formatDuration(9300), '2 h 35 min');
   assert.equal(formatDuration(59), '1 min');
+});
+
+test('formatMoney formatea importes en euros, incluyendo negativos', () => {
+  assert.equal(formatMoney(0), '€0.00');
+  assert.equal(formatMoney(5.833), '€5.83');
+  assert.equal(formatMoney(1234.5), '€1,234.50');
+  assert.equal(formatMoney(-3.5), '-€3.50');
 });
 
 test('calculateCost calcula costo, precio, margen y total del producto', () => {

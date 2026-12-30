@@ -1,6 +1,6 @@
 import { CalendarDays } from 'lucide-react';
 import { useApp } from '../context/AppProvider.jsx';
-import { formatUsd, formatVes } from '../js/calculator.js';
+import { formatMoney, formatVes } from '../js/calculator.js';
 import { getPaymentStatus, getPriority, getProductionStatus } from '../js/constants.js';
 import { computeOrderTotals, isOrderOverdue } from '../js/orderMath.js';
 import { formatOrderNumber } from '../js/quote.js';
@@ -47,7 +47,7 @@ export default function OrderCard({ order, onClick, compact = false }) {
       </div>
       <div className="order-card-foot">
         <div className="order-price">
-          <strong>{formatUsd(totals.total)}</strong>
+          <strong>{formatMoney(totals.total)}</strong>
           {ves && !compact ? <small>{ves}</small> : null}
         </div>
         {!compact ? <span className="order-units">{totals.units} u.</span> : null}

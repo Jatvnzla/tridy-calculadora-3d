@@ -14,7 +14,7 @@ import {
 import { useApp } from '../context/AppProvider.jsx';
 import { Button, EmptyState, Badge } from '../components/ui.jsx';
 import OrderCard from '../components/OrderCard.jsx';
-import { formatUsd, formatVes } from '../js/calculator.js';
+import { formatMoney, formatVes } from '../js/calculator.js';
 import {
   getPaymentStatus,
   getPriority,
@@ -91,7 +91,7 @@ export default function DashboardPage({ onNavigate, onNewQuote }) {
           </span>
           <span className="stat-copy">
             <small>Por cobrar</small>
-            <strong>{formatUsd(receivable)}</strong>
+            <strong>{formatMoney(receivable)}</strong>
             <em>{pendingPayments.length} {pendingPayments.length === 1 ? 'pedido pendiente' : 'pedidos pendientes'}</em>
           </span>
         </button>
@@ -189,7 +189,7 @@ export default function DashboardPage({ onNavigate, onNewQuote }) {
                       <CalendarClock size={15} aria-hidden="true" />
                       <span>{formatDueDate(order.dueDate)}</span>
                     </span>
-                    <span className="priority-total">{formatUsd(totals.total)}</span>
+                    <span className="priority-total">{formatMoney(totals.total)}</span>
                     <ArrowRight size={17} className="priority-arrow" aria-hidden="true" />
                   </button>
                 );
@@ -259,7 +259,7 @@ export default function DashboardPage({ onNavigate, onNewQuote }) {
               <>
                 <div className="collections-total">
                   <small>Total pendiente</small>
-                  <strong>{formatUsd(receivable)}</strong>
+                  <strong>{formatMoney(receivable)}</strong>
                   {brand.showVes && Number(brand.vesRate) > 0 ? (
                     <span>{formatVes(receivable * Number(brand.vesRate), brand.vesLabel)}</span>
                   ) : null}
@@ -279,7 +279,7 @@ export default function DashboardPage({ onNavigate, onNewQuote }) {
                           <small>{formatOrderNumber(order.orderNumber)}</small>
                         </span>
                         <span className="collection-right">
-                          <strong>{formatUsd(totals.total)}</strong>
+                          <strong>{formatMoney(totals.total)}</strong>
                           <Badge tone={payment.tone}>{payment.label}</Badge>
                         </span>
                       </button>

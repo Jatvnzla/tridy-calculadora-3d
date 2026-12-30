@@ -31,7 +31,6 @@ const EMPTY_RATES = {
   fetchedAt: '',
   error: '',
   bcv: null,
-  binance: null,
   paralelo: null,
   warnings: [],
 };
@@ -109,7 +108,6 @@ export function AppProvider({ children }) {
           fetchedAt: data.fetchedAt || new Date().toISOString(),
           error: '',
           bcv: data.bcv || null,
-          binance: data.binance || null,
           paralelo: data.paralelo || null,
           warnings: Array.isArray(data.warnings) ? data.warnings : [],
         };
@@ -136,8 +134,8 @@ export function AppProvider({ children }) {
         }
         if (notify) {
           const parts = [];
-          if (next.bcv) parts.push(`BCV ${Number(next.bcv.rate).toFixed(2)}`);
-          if (next.binance) parts.push(`P2P ${Number(next.binance.rate).toFixed(2)}`);
+          if (next.bcv) parts.push(`BCV Euro ${Number(next.bcv.rate).toFixed(2)}`);
+          if (next.paralelo) parts.push(`Euro paralelo ${Number(next.paralelo.rate).toFixed(2)}`);
           pushToast(
             parts.length ? `Tasas actualizadas: ${parts.join(' · ')}` : 'Tasas actualizadas',
             'success'

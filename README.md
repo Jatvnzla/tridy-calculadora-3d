@@ -16,7 +16,7 @@ Herramienta **interna** para el taller de impresión 3D. El flujo está pensado 
   - El campo “Nombre del producto” ya **no se pide** en la vista principal; se usa el título de la página/archivo o un nombre automático (`Producto 1`, `Producto 2`…). Si quieres cambiarlo, está en **Ajustes avanzados**.
   - La cantidad se ajusta con botones `− / +` directamente en la cotización.
   - **Enlace del diseño guardado**: al importar desde una URL, el enlace queda asociado al producto y se muestra como **Ver diseño original** en la cotización y **Abrir diseño** en el pedido (se abre en una pestaña nueva). En productos manuales se puede pegar en **Ajustes avanzados → Link de referencia del diseño**.
-  - **Cálculo seguro en cero**: un producto nuevo arranca con costo, precio, total y ganancia en `$0.00`. No se permite agregarlo a la cotización hasta que tenga tiempo de impresión y gramos de material; así nunca se cotiza por error con valores de ejemplo.
+  - **Cálculo seguro en cero**: un producto nuevo arranca con costo, precio, total y ganancia en `€0.00`. No se permite agregarlo a la cotización hasta que tenga tiempo de impresión y gramos de material; así nunca se cotiza por error con valores de ejemplo.
 - **Bandeja de cotizaciones** con estados:
   - `Borrador` → `Enviada` → `Aprobada` (crea el pedido) o `Rechazada`.
   - Resumen por estado, búsqueda y filtros.
@@ -38,7 +38,8 @@ Herramienta **interna** para el taller de impresión 3D. El flujo está pensado 
 ### Base y utilidades
 - **Supabase** para autenticación y persistencia real; RLS con lista blanca de correos (`app_members`).
 - **Catálogo compartido** de filamentos e impresoras.
-- **Ajustes**: marca, logo, colores, WhatsApp, Instagram, nota al pie, tasas BCV/Binance P2P/paralelo y valores por defecto.
+- **Moneda base Euro (€)**: los costos y precios se trabajan en euros. La conversión a bolívares usa por defecto la **tasa oficial BCV del euro** (DolarApi `/v1/euros`), con opción de euro paralelo o tasa manual.
+- **Ajustes**: marca, logo, colores, WhatsApp, Instagram, nota al pie, tasas BCV Euro/paralelo y valores por defecto.
 - **Cálculo completo por producto**: múltiples filamentos/AMS, electricidad, desgaste, mantenimiento, mano de obra, extras, riesgo, markup/margen, redondeo y precio mínimo.
 - **PWA responsive**, interfaz oscura y fuentes locales.
 
@@ -74,7 +75,7 @@ src/
     quote.js                  mensaje de cotización completa
     smartParser.js            enlaces, .3mf/.gcode y texto
     extractCore.js            extractor endurecido contra SSRF
-    ratesCore.js              tasas BCV / Binance P2P
+    ratesCore.js              tasas BCV Euro oficial / euro paralelo
     constants.js, defaults.js
   lib/                        Supabase, repositorio de datos, formato, utilidades
   styles/main.css             sistema visual responsive
@@ -126,5 +127,5 @@ Las pruebas cubren cálculo de costos, formato de duración, totales con descuen
 - RLS activo: solo correos activos en `app_members` pueden leer o escribir.
 - La clave pública está protegida por RLS; nunca se usa `service_role` en el frontend.
 - Cada producto guarda una foto de su cálculo; cambiar precios del catálogo no altera cotizaciones antiguas.
-- La cotización enviada conserva sus precios en USD; los bolívares son referencia a tasa actual.
+- La cotización enviada conserva sus precios en euros; los bolívares son referencia a la tasa actual.
 - El extractor de enlaces bloquea redes privadas IPv4/IPv6, hosts internos, puertos no estándar y redirecciones no permitidas, y limita el tamaño de respuesta.

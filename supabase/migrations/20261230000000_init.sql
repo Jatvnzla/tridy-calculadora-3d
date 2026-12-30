@@ -190,7 +190,7 @@ values (
     "logoDataUrl": "",
     "quoteFooter": "Precios sujetos a cambios de material o tamaño. Tiempo de entrega sujeto a disponibilidad.",
     "showVes": true,
-    "vesRate": 52.5,
+    "vesRate": 1014.43,
     "vesLabel": "Bs.",
     "vesSource": "bcv",
     "vesRateUpdatedAt": "",

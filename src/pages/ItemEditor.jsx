@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppProvider.jsx';
 import { Button, IconButton, Modal, Segmented } from '../components/ui.jsx';
-import { calculateCost, formatDuration, formatUsd, getPrinterHourlyRates } from '../js/calculator.js';
+import { calculateCost, formatDuration, formatMoney, getPrinterHourlyRates } from '../js/calculator.js';
 import { buildItemRecord, createDefaultItemConfig, applyProfileToConfig, uid } from '../js/itemHelpers.js';
 import { parsePastedText, parseThreeMfFile } from '../js/smartParser.js';
 import { safeExternalUrl } from '../lib/browser.js';
@@ -350,20 +350,20 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
       <div className="item-live-summary">
         <div>
           <small>Costo / u.</small>
-          <strong>{formatUsd(calc.unitBaseCost)}</strong>
+          <strong>{formatMoney(calc.unitBaseCost)}</strong>
         </div>
         <div>
           <small>Precio / u.</small>
-          <strong className="accent-text">{formatUsd(calc.unitFinalPrice)}</strong>
+          <strong className="accent-text">{formatMoney(calc.unitFinalPrice)}</strong>
         </div>
         <div>
           <small>Total ×{calc.qty}</small>
-          <strong>{formatUsd(calc.totalFinalPrice)}</strong>
+          <strong>{formatMoney(calc.totalFinalPrice)}</strong>
         </div>
         <div className="hide-xs">
           <small>Ganancia</small>
           <strong className="green-text">
-            {formatUsd(calc.totalProfit)} · {calc.effectiveMarginPct.toFixed(0)}%
+            {formatMoney(calc.totalProfit)} · {calc.effectiveMarginPct.toFixed(0)}%
           </strong>
         </div>
       </div>
@@ -602,10 +602,10 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
               </label>
               <div className={`quick-price-box ${calc.isReady ? '' : 'is-pending'}`}>
                 <small>Precio de venta por unidad</small>
-                <strong>{formatUsd(calc.unitFinalPrice)}</strong>
+                <strong>{formatMoney(calc.unitFinalPrice)}</strong>
                 <span>
                   {calc.isReady
-                    ? `Total ${formatUsd(calc.totalFinalPrice)} · ganancia ${calc.effectiveMarginPct.toFixed(0)}%`
+                    ? `Total ${formatMoney(calc.totalFinalPrice)} · ganancia ${calc.effectiveMarginPct.toFixed(0)}%`
                     : 'Esperando datos para calcular'}
                 </span>
               </div>
@@ -710,7 +710,7 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
                           onChange={(e) => updateFilament(idx, { pricePerKg: toNum(e.target.value, 0) })}
                           aria-label={`Precio por kg de la línea ${idx + 1}`}
                         />
-                        <span>$/kg</span>
+                        <span>€/kg</span>
                       </label>
                       <IconButton
                         label="Quitar filamento"
@@ -768,15 +768,15 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
                     >
                       {printers.map((printer) => (
                         <option key={printer.id} value={printer.id}>
-                          {printer.name} · {formatUsd(getPrinterHourlyRates(printer, brand.defaultElectricityRate).totalPerHr)}/h
+                          {printer.name} · {formatMoney(getPrinterHourlyRates(printer, brand.defaultElectricityRate).totalPerHr)}/h
                         </option>
                       ))}
                     </select>
                   </label>
                 </div>
                 <p className="form-hint">
-                  Costo de máquina: {formatUsd(hourly.totalPerHr)}/h (luz {formatUsd(hourly.electricityPerHr)} + desgaste{' '}
-                  {formatUsd(hourly.depreciationPerHr)} + mant. {formatUsd(hourly.maintenancePerHr)}).
+                  Costo de máquina: {formatMoney(hourly.totalPerHr)}/h (luz {formatMoney(hourly.electricityPerHr)} + desgaste{' '}
+                  {formatMoney(hourly.depreciationPerHr)} + mant. {formatMoney(hourly.maintenancePerHr)}).
                 </p>
 
                 <div className="form-divider" />
@@ -799,14 +799,14 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
                   <label className="field">
                     <span className="field-label">Post-proceso fijo</span>
                     <span className="input-prefix-wrap">
-                      <span className="input-prefix">$</span>
+                      <span className="input-prefix">€</span>
                       <input className="input" type="number" min="0" step="0.25" value={config.flatPostProcess} onChange={(e) => updateConfig({ flatPostProcess: Math.max(0, toNum(e.target.value, 0)) })} />
                     </span>
                   </label>
                   <label className="field">
                     <span className="field-label">Empaque / hardware</span>
                     <span className="input-prefix-wrap">
-                      <span className="input-prefix">$</span>
+                      <span className="input-prefix">€</span>
                       <input className="input" type="number" min="0" step="0.25" value={config.extrasCost} onChange={(e) => updateConfig({ extrasCost: Math.max(0, toNum(e.target.value, 0)) })} />
                     </span>
                   </label>
@@ -820,10 +820,10 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
                   <label className="field">
                     <span className="field-label">Redondeo</span>
                     <select className="select" value={config.rounding} onChange={(e) => updateConfig({ rounding: e.target.value })}>
-                      <option value="none">Exacto ($0.01)</option>
-                      <option value="0.5">Múltiplo de $0.50</option>
-                      <option value="1">Dólar entero</option>
-                      <option value="5">Múltiplo de $5</option>
+                      <option value="none">Exacto (€0.01)</option>
+                      <option value="0.5">Múltiplo de €0.50</option>
+                      <option value="1">Euro entero</option>
+                      <option value="5">Múltiplo de €5</option>
                     </select>
                   </label>
                   <label className="field form-span-2">
@@ -833,7 +833,7 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
                   <label className="field">
                     <span className="field-label">Precio mínimo / u.</span>
                     <span className="input-prefix-wrap">
-                      <span className="input-prefix">$</span>
+                      <span className="input-prefix">€</span>
                       <input className="input" type="number" min="0" step="0.5" value={config.minPrice} onChange={(e) => updateConfig({ minPrice: Math.max(0, toNum(e.target.value, 0)) })} />
                     </span>
                   </label>
@@ -899,7 +899,7 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
                     {marginMode
                       ? `Margen ${Number(config.profitPct).toFixed(0)}% sobre venta · equivale a ${calc.effectiveMarkupPct.toFixed(0)}% sobre costo.`
                       : `Markup ${Number(config.profitPct).toFixed(0)}% sobre costo · margen real ${calc.effectiveMarginPct.toFixed(1)}% sobre venta.`}{' '}
-                    Ganancia {formatUsd(calc.unitProfit)}/u.
+                    Ganancia {formatMoney(calc.unitProfit)}/u.
                   </p>
                 </div>
                 <p className="form-hint muted">

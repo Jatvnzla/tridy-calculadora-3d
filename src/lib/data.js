@@ -113,8 +113,12 @@ export async function fetchWorkspace() {
     items: itemsByQuote.get(row.id) || [],
   }));
 
+  const brand = { ...DEFAULT_BRAND, ...((settingsRes.data && settingsRes.data.brand) || {}) };
+  // Compatibilidad: la referencia P2P USDT ya no aplica al trabajar en euros.
+  if (!['manual', 'bcv', 'paralelo'].includes(brand.vesSource)) brand.vesSource = 'bcv';
+
   return {
-    brand: { ...DEFAULT_BRAND, ...((settingsRes.data && settingsRes.data.brand) || {}) },
+    brand,
     filaments: (filamentsRes.data || []).map(mapFilament),
     printers: (printersRes.data || []).map(mapPrinter),
     quotes,

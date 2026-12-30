@@ -12,7 +12,7 @@ import {
 import { useApp } from '../context/AppProvider.jsx';
 import { Button, EmptyState } from '../components/ui.jsx';
 import QuoteCard from '../components/QuoteCard.jsx';
-import { formatUsd } from '../js/calculator.js';
+import { formatMoney } from '../js/calculator.js';
 import { computeOrderTotals, filterQuotes, quoteStatusCounts, sortQuotes } from '../js/orderMath.js';
 
 const FILTERS = [
@@ -83,7 +83,7 @@ export default function QuotesPage({ onNavigate, onNewQuote }) {
                   </span>
                   <span className="stat-copy">
                     <small>{stat.label}</small>
-                    <strong>{formatUsd(sumTotals(quotes, stat.id))}</strong>
+                    <strong>{formatMoney(sumTotals(quotes, stat.id))}</strong>
                     <em>{stat.sub}</em>
                   </span>
                 </button>

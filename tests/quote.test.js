@@ -20,16 +20,18 @@ test('formatOrderNumber rellena a cuatro dígitos', () => {
   assert.equal(formatOrderNumber(null), '#----');
 });
 
-test('buildOrderQuote incluye todos los productos, descuento, total y bolívares', () => {
+test('buildOrderQuote incluye todos los productos, descuento, total en euros y bolívares', () => {
   const text = buildOrderQuote(order, items, { ...DEFAULT_BRAND, vesRate: 50 });
   assert.match(text, /Cotización #0007/);
   assert.match(text, /Lámpara luna\* ×2/);
   assert.match(text, /Organizador\*/);
   assert.match(text, /Caja de regalo/);
-  assert.match(text, /Subtotal: \$35\.00/);
-  assert.match(text, /Descuento \(10%\): -\$3\.50/);
-  assert.match(text, /Total: \$31\.50/);
+  assert.match(text, /Subtotal: €35\.00/);
+  assert.match(text, /Descuento \(10%\): -€3\.50/);
+  assert.match(text, /Total: €31\.50/);
   assert.match(text, /Bs\. 1\.575,00/);
+  assert.match(text, /Referencia a tasa 50\.00 Bs\.\/EUR/);
+  assert.doesNotMatch(text, /\$/);
   assert.match(text, /3 unidades en total/);
   assert.match(text, /Instagram: @somostridy/);
 });
@@ -42,7 +44,7 @@ test('buildOrderQuote no expone costos internos ni ganancias', () => {
 test('buildOrderQuote funciona sin descuento y con un solo producto', () => {
   const text = buildOrderQuote({ orderNumber: 8, clientName: 'Luis', discountPct: 0 }, [items[1]], DEFAULT_BRAND);
   assert.doesNotMatch(text, /Subtotal:/);
-  assert.match(text, /Total: \$15\.00/);
+  assert.match(text, /Total: €15\.00/);
   assert.match(text, /1 unidad en total/);
 });
 

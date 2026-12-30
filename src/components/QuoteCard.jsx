@@ -1,5 +1,5 @@
 import { useApp } from '../context/AppProvider.jsx';
-import { formatUsd, formatVes } from '../js/calculator.js';
+import { formatMoney, formatVes } from '../js/calculator.js';
 import { getQuoteStatus } from '../js/constants.js';
 import { computeOrderTotals } from '../js/orderMath.js';
 import { formatOrderNumber } from '../js/quote.js';
@@ -31,7 +31,7 @@ export default function QuoteCard({ quote, onClick }) {
       <p className="order-items-line">{itemsSummary(quote.items)}</p>
       <div className="order-card-foot">
         <div className="order-price">
-          <strong>{formatUsd(totals.total)}</strong>
+          <strong>{formatMoney(totals.total)}</strong>
           {ves ? <small>{ves}</small> : null}
         </div>
         <span className="order-units">

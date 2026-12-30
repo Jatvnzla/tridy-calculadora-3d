@@ -17,7 +17,7 @@ import {
 import { useApp } from '../context/AppProvider.jsx';
 import { Button, ConfirmDialog, EmptyState, IconButton } from '../components/ui.jsx';
 import ItemEditor from './ItemEditor.jsx';
-import { formatDuration, formatUsd, formatVes } from '../js/calculator.js';
+import { formatDuration, formatMoney, formatVes } from '../js/calculator.js';
 import { computeOrderTotals, getItemUnitPrice } from '../js/orderMath.js';
 import { formatOrderNumber } from '../js/quote.js';
 import { safeExternalUrl } from '../lib/browser.js';
@@ -353,8 +353,8 @@ export default function QuoteBuilderPage({ quoteId = null, onNavigate, registerN
                           </button>
                         </div>
                         <div className="quote-draft-price">
-                          <strong>{formatUsd(unit * qty)}</strong>
-                          {qty > 1 ? <small>{formatUsd(unit)} c/u</small> : null}
+                          <strong>{formatMoney(unit * qty)}</strong>
+                          {qty > 1 ? <small>{formatMoney(unit)} c/u</small> : null}
                         </div>
                         <div className="quote-draft-actions">
                           <IconButton label={`Ajustar ${item.name}`} onClick={() => setItemEditor({ open: true, item })}>
@@ -416,17 +416,17 @@ export default function QuoteBuilderPage({ quoteId = null, onNavigate, registerN
             <div className="summary-lines">
               <div>
                 <span>Subtotal</span>
-                <strong>{formatUsd(totals.subtotal)}</strong>
+                <strong>{formatMoney(totals.subtotal)}</strong>
               </div>
               {totals.discountAmount > 0 ? (
                 <div className="discount-line">
                   <span>Descuento ({totals.discountPct}%)</span>
-                  <strong>-{formatUsd(totals.discountAmount)}</strong>
+                  <strong>-{formatMoney(totals.discountAmount)}</strong>
                 </div>
               ) : null}
               <div className="summary-total-line">
                 <span>Total</span>
-                <strong>{formatUsd(totals.total)}</strong>
+                <strong>{formatMoney(totals.total)}</strong>
               </div>
               {brand.showVes && Number(brand.vesRate) > 0 ? (
                 <div className="summary-ves-line">
@@ -448,7 +448,7 @@ export default function QuoteBuilderPage({ quoteId = null, onNavigate, registerN
       <div className="save-bar">
         <div className="save-bar-copy">
           <small>{isEdit ? 'Editando cotización' : 'Nueva cotización'}</small>
-          <strong>{formatUsd(totals.total)} · {items.length} {items.length === 1 ? 'producto' : 'productos'}</strong>
+          <strong>{formatMoney(totals.total)} · {items.length} {items.length === 1 ? 'producto' : 'productos'}</strong>
         </div>
         <div className="save-bar-actions">
           <Button variant="ghost" onClick={requestLeave} disabled={saving}>

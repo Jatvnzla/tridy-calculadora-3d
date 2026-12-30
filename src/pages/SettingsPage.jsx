@@ -18,7 +18,7 @@ import { formatRateTime } from '../lib/format.js';
 import { resizeImageToDataUrl } from '../lib/images.js';
 import defaultLogoUrl from '../assets/logo.webp';
 
-const SOURCE_LABELS = { manual: 'Manual', bcv: 'BCV', binance: 'P2P', paralelo: 'Paralelo' };
+const SOURCE_LABELS = { manual: 'Manual', bcv: 'BCV Euro', paralelo: 'Euro paralelo' };
 
 function num(v, fallback = 0) {
   const n = parseFloat(v);
@@ -116,8 +116,8 @@ export default function SettingsPage() {
         }
       }
       const parts = [];
-      if (data.bcv) parts.push(`BCV ${Number(data.bcv.rate).toFixed(2)}`);
-      if (data.binance) parts.push(`P2P ${Number(data.binance.rate).toFixed(2)}`);
+      if (data.bcv) parts.push(`BCV Euro ${Number(data.bcv.rate).toFixed(2)}`);
+      if (data.paralelo) parts.push(`Euro paralelo ${Number(data.paralelo.rate).toFixed(2)}`);
       pushToast(parts.length ? `Tasas actualizadas: ${parts.join(' · ')}` : 'Tasas actualizadas');
     } finally {
       setRateBusy(false);
@@ -296,7 +296,7 @@ export default function SettingsPage() {
               </span>
               <div>
                 <h2>Moneda y tasa de cambio</h2>
-                <p>Referencia para convertir los presupuestos a bolívares.</p>
+                <p>Moneda base: Euro (€). Referencia BCV Euro para convertir a bolívares.</p>
               </div>
             </div>
             <button type="button" className="mini-link-btn" onClick={handleRefreshRates} disabled={ratesLoading}>
@@ -324,14 +324,12 @@ export default function SettingsPage() {
 
           <div className="rate-grid">
             {[
-              { id: 'bcv', title: 'BCV Oficial', entry: liveRates.bcv, sub: liveRates.bcv?.updatedAt ? `Act. ${formatRateTime(liveRates.bcv.updatedAt)}` : 'Toca para aplicar' },
+              { id: 'bcv', title: 'BCV Euro oficial', entry: liveRates.bcv, sub: liveRates.bcv?.updatedAt ? `Act. ${formatRateTime(liveRates.bcv.updatedAt)}` : 'Toca para aplicar' },
               {
-                id: 'binance',
-                title: 'Binance P2P',
-                entry: liveRates.binance,
-                sub: liveRates.binance
-                  ? [liveRates.binance.buy ? `Compra ${Number(liveRates.binance.buy).toFixed(2)}` : '', liveRates.binance.sell ? `Venta ${Number(liveRates.binance.sell).toFixed(2)}` : ''].filter(Boolean).join(' · ')
-                  : 'Toca para aplicar',
+                id: 'paralelo',
+                title: 'Euro paralelo (referencia)',
+                entry: liveRates.paralelo,
+                sub: liveRates.paralelo?.updatedAt ? `Act. ${formatRateTime(liveRates.paralelo.updatedAt)}` : 'Toca para aplicar',
               },
             ].map((card) => (
               <button
@@ -350,16 +348,6 @@ export default function SettingsPage() {
               </button>
             ))}
           </div>
-          {liveRates.paralelo ? (
-            <button
-              type="button"
-              className={`rate-paralelo ${form.vesSource === 'paralelo' ? 'active' : ''}`}
-              onClick={() => handleApplyRateCard('paralelo')}
-            >
-              <span>Paralelo (referencia)</span>
-              <strong>{form.vesLabel || 'Bs.'} {formatRate(liveRates.paralelo.rate)}</strong>
-            </button>
-          ) : null}
           {liveRates.error ? <p className="form-error-inline">{liveRates.error}</p> : null}
           {liveRates.warnings?.length ? <p className="form-hint">{liveRates.warnings.join(' ')}</p> : null}
 
@@ -368,13 +356,12 @@ export default function SettingsPage() {
               <span className="field-label">Fuente activa</span>
               <select className="select" value={form.vesSource || 'manual'} onChange={(e) => handleSourceChange(e.target.value)}>
                 <option value="manual">Manual</option>
-                <option value="bcv">BCV Oficial</option>
-                <option value="binance">Binance P2P</option>
-                <option value="paralelo">Paralelo</option>
+                <option value="bcv">BCV Euro oficial</option>
+                <option value="paralelo">Euro paralelo</option>
               </select>
             </label>
             <label className="field">
-              <span className="field-label">Tasa (Bs. por $1)</span>
+              <span className="field-label">Tasa (Bs. por €1)</span>
               <input
                 className="input"
                 type="number"
@@ -420,14 +407,14 @@ export default function SettingsPage() {
               <span className="field-label">Electricidad</span>
               <span className="input-suffix-wrap">
                 <input className="input" type="number" min="0" step="0.01" value={form.defaultElectricityRate} onChange={(e) => setNumField('defaultElectricityRate', e.target.value)} />
-                <span className="input-suffix">$/kWh</span>
+                <span className="input-suffix">€/kWh</span>
               </span>
             </label>
             <label className="field">
               <span className="field-label">Mano de obra</span>
               <span className="input-suffix-wrap">
                 <input className="input" type="number" min="0" step="0.5" value={form.defaultLaborRate} onChange={(e) => setNumField('defaultLaborRate', e.target.value)} />
-                <span className="input-suffix">$/h</span>
+                <span className="input-suffix">€/h</span>
               </span>
             </label>
             <label className="field">
@@ -455,15 +442,15 @@ export default function SettingsPage() {
               <span className="field-label">Redondeo inicial</span>
               <select className="select" value={form.defaultRounding || '0.5'} onChange={(e) => setField('defaultRounding', e.target.value)}>
                 <option value="none">Exacto</option>
-                <option value="0.5">$0.50</option>
-                <option value="1">$1</option>
-                <option value="5">$5</option>
+                <option value="0.5">€0.50</option>
+                <option value="1">€1</option>
+                <option value="5">€5</option>
               </select>
             </label>
             <label className="field">
               <span className="field-label">Precio mínimo</span>
               <span className="input-prefix-wrap">
-                <span className="input-prefix">$</span>
+                <span className="input-prefix">€</span>
                 <input className="input" type="number" min="0" step="0.5" value={form.defaultMinPrice} onChange={(e) => setNumField('defaultMinPrice', e.target.value)} />
               </span>
             </label>

@@ -204,7 +204,7 @@ export function calculateCost(draft, printers, brand) {
   };
 }
 
-// Cotización ya guardada: respeta el precio en USD que se le dio al cliente.
+// Cotización ya guardada: respeta el precio en euros que se le dio al cliente.
 // Los bolívares se calculan con la tasa de hoy.
 export function calculateSavedQuote(quote, printers, brand) {
   const calc = calculateCost(quote.draft, printers, brand);
@@ -220,9 +220,10 @@ export function calculateSavedQuote(quote, printers, brand) {
   };
 }
 
-export function formatUsd(amount) {
+export function formatMoney(amount) {
   const n = Number.isFinite(amount) ? amount : 0;
-  return `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const sign = n < 0 ? '-' : '';
+  return `${sign}€${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 export function formatVes(amount, label = 'Bs.') {
@@ -253,14 +254,14 @@ export function buildWhatsappQuote(draft, calc, brand, internal = false) {
     lines.push(`Filamento/u: ${calc.totalGrams.toFixed(1)} g${calc.purgeGrams > 0 ? ` (incl. ${calc.purgeGrams.toFixed(1)} g purga)` : ''}`);
     lines.push(`Impresora: ${calc.printer?.name || 'Estándar'}`);
     lines.push('');
-    lines.push(`• Material: ${formatUsd(calc.materialCost)}`);
-    lines.push(`• Máquina y luz: ${formatUsd(calc.machineCost)}`);
-    lines.push(`• Mano de obra: ${formatUsd(calc.laborCost)}`);
-    if (calc.extrasCost > 0) lines.push(`• Extras: ${formatUsd(calc.extrasCost)}`);
-    lines.push(`• Riesgo (${calc.failurePct}%): ${formatUsd(calc.riskCost)}`);
-    lines.push(`*Costo base/u:* ${formatUsd(calc.unitBaseCost)}`);
-    lines.push(`*Precio venta total:* ${formatUsd(calc.totalFinalPrice)}${brand?.showVes && calc.vesRate > 0 ? ` (${formatVes(calc.totalFinalVes, brand.vesLabel)})` : ''}`);
-    lines.push(`*Ganancia neta:* ${formatUsd(calc.totalProfit)} (margen ${calc.effectiveMarginPct.toFixed(1)}%)`);
+    lines.push(`• Material: ${formatMoney(calc.materialCost)}`);
+    lines.push(`• Máquina y luz: ${formatMoney(calc.machineCost)}`);
+    lines.push(`• Mano de obra: ${formatMoney(calc.laborCost)}`);
+    if (calc.extrasCost > 0) lines.push(`• Extras: ${formatMoney(calc.extrasCost)}`);
+    lines.push(`• Riesgo (${calc.failurePct}%): ${formatMoney(calc.riskCost)}`);
+    lines.push(`*Costo base/u:* ${formatMoney(calc.unitBaseCost)}`);
+    lines.push(`*Precio venta total:* ${formatMoney(calc.totalFinalPrice)}${brand?.showVes && calc.vesRate > 0 ? ` (${formatVes(calc.totalFinalVes, brand.vesLabel)})` : ''}`);
+    lines.push(`*Ganancia neta:* ${formatMoney(calc.totalProfit)} (margen ${calc.effectiveMarginPct.toFixed(1)}%)`);
   } else {
     lines.push(`*Cotización · ${biz}*`);
     if (brand?.tagline) lines.push(`_${brand.tagline}_`);
@@ -271,10 +272,10 @@ export function buildWhatsappQuote(draft, calc, brand, internal = false) {
     if (materials) lines.push(`🧵 *Material:* ${materials}`);
     if (calc.qty > 1) {
       lines.push(`🔢 *Cantidad:* ${calc.qty} unidades`);
-      lines.push(`• Precio unitario: *${formatUsd(calc.unitFinalPrice)}*`);
+      lines.push(`• Precio unitario: *${formatMoney(calc.unitFinalPrice)}*`);
       if (calc.discountPct > 0) lines.push(`• Descuento aplicado: ${calc.discountPct}%`);
     }
-    lines.push(`💰 *Total:* *${formatUsd(calc.totalFinalPrice)}*`);
+    lines.push(`💰 *Total:* *${formatMoney(calc.totalFinalPrice)}*`);
     if (brand?.showVes && calc.vesRate > 0) {
       lines.push(`💵 *En ${brand.vesLabel || 'Bs.'}:* ${formatVes(calc.totalFinalVes, brand.vesLabel)} (tasa ${calc.vesRate.toFixed(2)})`);
     }

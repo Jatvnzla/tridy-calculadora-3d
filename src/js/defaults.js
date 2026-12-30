@@ -15,12 +15,12 @@ export const DEFAULT_BRAND = {
   logoDataUrl: '', // Empty uses bundled TRiDY logo
   quoteFooter: 'Precios sujetos a cambios de material o tamaño. Tiempo de entrega sujeto a disponibilidad.',
   showVes: true,
-  vesRate: 52.5,
+  vesRate: 1014.43,
   vesLabel: 'Bs.',
-  vesSource: 'bcv', // 'manual' | 'bcv' | 'binance' | 'paralelo'
+  vesSource: 'bcv', // 'manual' | 'bcv' (Euro oficial) | 'paralelo' (Euro paralelo)
   vesRateUpdatedAt: '',
-  defaultElectricityRate: 0.12, // USD per kWh
-  defaultLaborRate: 5.0, // USD per hour of active work
+  defaultElectricityRate: 0.12, // EUR per kWh
+  defaultLaborRate: 5.0, // EUR per hour of active work
   defaultFailurePct: 8,
   defaultMarkupPct: 60,
   defaultPricingMode: 'markup', // 'markup' | 'margin'
@@ -30,7 +30,7 @@ export const DEFAULT_BRAND = {
   defaultPrepMinutes: 15,
 };
 
-// PETG first as primary default; typical spool range $20–$30/kg (fully editable per spool and per quote)
+// PETG first as primary default; typical spool range €20–€30/kg (fully editable per spool and per quote)
 export const DEFAULT_FILAMENTS = [
   { id: 'petg', name: 'PETG', type: 'PETG', color: '#AAFF01', pricePerKg: 24, spoolGrams: 1000 },
   { id: 'petg-20', name: 'PETG Económico', type: 'PETG', color: '#22C55E', pricePerKg: 20, spoolGrams: 1000 },

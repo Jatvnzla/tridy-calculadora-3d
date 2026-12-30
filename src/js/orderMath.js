@@ -21,6 +21,7 @@ export function getItemUnitCost(item) {
 export function computeOrderTotals(items = [], discountPct = 0) {
   const safeItems = Array.isArray(items) ? items : [];
   const discount = Math.min(90, Math.max(0, toNumber(discountPct, 0)));
+  const roundMoney = (value) => Math.round((Number(value) || 0) * 100) / 100;
   let subtotal = 0;
   let totalCost = 0;
   let totalHours = 0;
@@ -38,9 +39,11 @@ export function computeOrderTotals(items = [], discountPct = 0) {
     units += qty;
   }
 
-  const discountAmount = subtotal * (discount / 100);
-  const total = subtotal - discountAmount;
-  const profit = total - totalCost;
+  subtotal = roundMoney(subtotal);
+  totalCost = roundMoney(totalCost);
+  const discountAmount = roundMoney(subtotal * (discount / 100));
+  const total = roundMoney(subtotal - discountAmount);
+  const profit = roundMoney(total - totalCost);
   const marginPct = total > 0 ? (profit / total) * 100 : 0;
   const markupPct = totalCost > 0 ? (profit / totalCost) * 100 : 0;
 

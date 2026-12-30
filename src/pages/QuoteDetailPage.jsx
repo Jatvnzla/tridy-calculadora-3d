@@ -16,7 +16,7 @@ import {
 import { useApp } from '../context/AppProvider.jsx';
 import { Badge, Button, ConfirmDialog, EmptyState, IconButton } from '../components/ui.jsx';
 import { ItemCard } from './OrderDetailPage.jsx';
-import { formatDuration, formatUsd, formatVes } from '../js/calculator.js';
+import { formatDuration, formatMoney, formatVes } from '../js/calculator.js';
 import { getQuoteStatus } from '../js/constants.js';
 import { computeOrderTotals } from '../js/orderMath.js';
 import { buildQuoteMessage, formatOrderNumber } from '../js/quote.js';
@@ -247,17 +247,17 @@ export default function QuoteDetailPage({ quoteId, onNavigate }) {
             <div className="summary-lines">
               <div>
                 <span>Subtotal</span>
-                <strong>{formatUsd(totals.subtotal)}</strong>
+                <strong>{formatMoney(totals.subtotal)}</strong>
               </div>
               {totals.discountAmount > 0 ? (
                 <div className="discount-line">
                   <span>Descuento ({totals.discountPct}%)</span>
-                  <strong>-{formatUsd(totals.discountAmount)}</strong>
+                  <strong>-{formatMoney(totals.discountAmount)}</strong>
                 </div>
               ) : null}
               <div className="summary-total-line">
                 <span>Total cotizado</span>
-                <strong>{formatUsd(totals.total)}</strong>
+                <strong>{formatMoney(totals.total)}</strong>
               </div>
               {brand.showVes && Number(brand.vesRate) > 0 ? (
                 <div className="summary-ves-line">
@@ -274,11 +274,11 @@ export default function QuoteDetailPage({ quoteId, onNavigate }) {
               <div className="internal-grid">
                 <div>
                   <small>Costo estimado</small>
-                  <strong>{formatUsd(totals.totalCost)}</strong>
+                  <strong>{formatMoney(totals.totalCost)}</strong>
                 </div>
                 <div>
                   <small>Ganancia estimada</small>
-                  <strong className={totals.profit >= 0 ? 'green-text' : 'red-text'}>{formatUsd(totals.profit)}</strong>
+                  <strong className={totals.profit >= 0 ? 'green-text' : 'red-text'}>{formatMoney(totals.profit)}</strong>
                 </div>
                 <div>
                   <small>Margen</small>
