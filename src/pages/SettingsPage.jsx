@@ -277,6 +277,17 @@ export default function SettingsPage() {
               </div>
             </div>
             <label className="field form-span-2">
+              <span className="field-label">Datos de pago (visibles en la cotización)</span>
+              <textarea
+                className="textarea"
+                rows={5}
+                value={form.paymentDetails || ''}
+                onChange={(e) => setField('paymentDetails', e.target.value)}
+                placeholder={'Pago móvil ...\n\nBinance: ...'}
+              />
+              <span className="field-hint">Se incluyen tal cual en el mensaje de WhatsApp, después del total.</span>
+            </label>
+            <label className="field form-span-2">
               <span className="field-label">Nota al pie de la cotización</span>
               <textarea
                 className="textarea"

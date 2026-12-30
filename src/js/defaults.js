@@ -14,6 +14,12 @@ export const DEFAULT_BRAND = {
   accentId: 'tridy',
   logoDataUrl: '', // Empty uses bundled TRiDY logo
   quoteFooter: 'Precios sujetos a cambios de material o tamaño. Tiempo de entrega sujeto a disponibilidad.',
+  paymentDetails: `Pago móvil Jatniel
+0412-4755165
+24.648.014
+Banesco
+
+Binance: jallares@gmail.com`,
   showVes: true,
   vesRate: 1014.43,
   vesLabel: 'Bs.',

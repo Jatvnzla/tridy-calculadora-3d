@@ -189,6 +189,7 @@ values (
     "accentId": "tridy",
     "logoDataUrl": "",
     "quoteFooter": "Precios sujetos a cambios de material o tamaño. Tiempo de entrega sujeto a disponibilidad.",
+    "paymentDetails": "Pago móvil Jatniel\n0412-4755165\n24.648.014\nBanesco\n\nBinance: jallares@gmail.com",
     "showVes": true,
     "vesRate": 1014.43,
     "vesLabel": "Bs.",

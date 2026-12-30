@@ -40,6 +40,7 @@ Herramienta **interna** para el taller de impresión 3D. El flujo está pensado 
 - **Catálogo compartido** de filamentos e impresoras.
 - **Moneda base Euro (€)**: los costos y precios se trabajan en euros. La conversión a bolívares usa por defecto la **tasa oficial BCV del euro** (DolarApi `/v1/euros`), con opción de euro paralelo o tasa manual.
 - **Ajustes**: marca, logo, colores, WhatsApp, Instagram, nota al pie, tasas BCV Euro/paralelo y valores por defecto.
+- **Datos de pago en la cotización**: el mensaje de WhatsApp incluye automáticamente el bloque de pago móvil y Binance configurado en Ajustes.
 - **Cálculo completo por producto**: múltiples filamentos/AMS, electricidad, desgaste, mantenimiento, mano de obra, extras, riesgo, markup/margen, redondeo y precio mínimo.
 - **PWA responsive**, interfaz oscura y fuentes locales.
 

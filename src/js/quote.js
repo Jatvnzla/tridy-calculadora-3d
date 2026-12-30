@@ -60,6 +60,12 @@ export function buildQuoteMessage(order, items = [], brand = {}) {
     lines.push(`💵 *En ${label}:* ${formatVes(totals.total * Number(brand.vesRate), label)}`);
     lines.push(`_Referencia a tasa ${Number(brand.vesRate).toFixed(2)} Bs./EUR_`);
   }
+  const paymentDetails = String(brand?.paymentDetails || '').trim();
+  if (paymentDetails) {
+    lines.push('');
+    lines.push('💳 *Datos para el pago:*');
+    lines.push(paymentDetails);
+  }
   lines.push('');
   lines.push(`📦 ${totals.units} ${totals.units === 1 ? 'unidad' : 'unidades'} en total`);
   if (brand?.quoteFooter) {

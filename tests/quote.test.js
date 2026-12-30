@@ -34,6 +34,18 @@ test('buildOrderQuote incluye todos los productos, descuento, total en euros y b
   assert.doesNotMatch(text, /\$/);
   assert.match(text, /3 unidades en total/);
   assert.match(text, /Instagram: @somostridy/);
+  assert.match(text, /💳 \*Datos para el pago:\*/);
+  assert.match(text, /Pago móvil Jatniel\n0412-4755165\n24\.648\.014\nBanesco/);
+  assert.match(text, /Binance: jallares@gmail\.com/);
+  const totalIndex = text.indexOf('*Total:');
+  const paymentIndex = text.indexOf('Datos para el pago');
+  const footerIndex = text.indexOf('Precios sujetos a cambios');
+  assert.ok(totalIndex < paymentIndex && paymentIndex < footerIndex, 'El pago debe ir después del total y antes de la nota');
+});
+
+test('buildQuoteMessage omite el bloque de pago si no hay datos configurados', () => {
+  const text = buildOrderQuote(order, items, { ...DEFAULT_BRAND, paymentDetails: '   ' });
+  assert.doesNotMatch(text, /Datos para el pago|Pago móvil|Binance/);
 });
 
 test('buildOrderQuote no expone costos internos ni ganancias', () => {
