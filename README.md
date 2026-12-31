@@ -77,6 +77,7 @@ Aplicación para gestionar el taller de impresión 3D: cotizaciones, pedidos, pr
   - **Euro BCV oficial** (DolarApi `/v1/euros`)
   - Modo manual.
 - Cada nueva cotización guarda moneda (`EUR`/`USD`), fuente y tasa inicial. Las cotizaciones anteriores no se convierten al cambiar la moneda global y conservan su moneda, fuente y tasa inicial como respaldo. Mientras el pedido esté **Por cobrar**, los Bs usan la tasa vigente de su fuente; al pasar a **Abonado** o **Pagado**, la tasa queda congelada.
+- Los totales agregados de la bandeja y del panel convierten cada cotización con **su propia tasa efectiva** (incluida la tasa congelada si existe), no con una tasa genérica para todas.
 - Al cambiar la moneda de trabajo, la app **confirma** y convierte automáticamente filamentos, impresoras, empaques/post-procesos y los valores monetarios del taller con la tasa cruzada. No modifica cotizaciones ni pedidos existentes.
 - El portal público usa la moneda/tasa activa en el momento de la solicitud.
 - Si una fuente falla, se conserva la última tasa válida de Ajustes y se puede usar el modo manual; las tasas del servidor se actualizan al iniciar sesión y desde **Actualizar tasas**.

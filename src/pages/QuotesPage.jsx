@@ -13,7 +13,7 @@ import { useApp } from '../context/AppProvider.jsx';
 import { Button, EmptyState } from '../components/ui.jsx';
 import QuoteCard from '../components/QuoteCard.jsx';
 import { formatMoney } from '../js/calculator.js';
-import { convertAmount } from '../js/currency.js';
+import { convertQuoteAmount } from '../js/currency.js';
 import { computeOrderTotals, filterQuotes, quoteStatusCounts, sortQuotes } from '../js/orderMath.js';
 
 const FILTERS = [
@@ -30,7 +30,7 @@ function sumTotals(quotes, status, brand, liveRates) {
     .filter((q) => q.quoteStatus === status)
     .reduce(
       (sum, q) =>
-        sum + convertAmount(computeOrderTotals(q.items, q.discountPct).total, q.currency || 'EUR', target, brand, liveRates),
+        sum + convertQuoteAmount(q, computeOrderTotals(q.items, q.discountPct).total, target, brand, liveRates),
       0
     );
 }

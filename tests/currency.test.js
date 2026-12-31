@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { currencyForSource, getQuoteRate, RATE_SOURCES } from '../src/js/currency.js';
+import { convertQuoteAmount, currencyForSource, getQuoteRate, RATE_SOURCES } from '../src/js/currency.js';
 import { formatMoney } from '../src/js/calculator.js';
 
 const liveRates = {
@@ -40,4 +40,19 @@ test('formatMoney usa el símbolo de la moneda', () => {
   assert.equal(formatMoney(12.5, 'EUR'), '€12.50');
   assert.equal(formatMoney(12.5, 'USD'), '$12.50');
   assert.equal(formatMoney(-3.5, 'USD'), '-$3.50');
+});
+
+test('convertQuoteAmount usa la fuente de cada cotización para totales agregados', () => {
+  const brand = { workingCurrency: 'EUR', vesSource: 'eur_bcv', vesRate: 1014.43 };
+  const binanceQuote = { currency: 'USD', rateSource: 'usd_binance' };
+  const result = convertQuoteAmount(binanceQuote, 100, 'EUR', brand, liveRates);
+  assert.ok(Math.abs(result - (100 * 1128.69) / 1014.43) < 0.0001);
+  assert.equal(convertQuoteAmount({ currency: 'EUR', rateSource: 'eur_bcv' }, 100, 'EUR', brand, liveRates), 100);
+});
+
+test('convertQuoteAmount respeta la tasa congelada al agregar', () => {
+  const brand = { workingCurrency: 'EUR', vesSource: 'eur_bcv', vesRate: 1014.43 };
+  const frozen = { currency: 'USD', rateSource: 'usd_binance', lockedRate: 1200 };
+  const result = convertQuoteAmount(frozen, 100, 'EUR', brand, liveRates);
+  assert.ok(Math.abs(result - (100 * 1200) / 1014.43) < 0.0001);
 });

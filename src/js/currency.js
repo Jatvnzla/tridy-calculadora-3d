@@ -65,6 +65,21 @@ export function getBrandQuoteDefaults(brand = {}) {
  * Convierte un importe entre EUR y USD usando las tasas vivas en Bs como puente.
  * Se usa solo para totales agregados del panel/bandeja; cada cotización conserva su moneda.
  */
+/**
+ * Convierte el total de una cotización/pedido usando su tasa efectiva.
+ * Respeta la fuente de esa cotización (BCV, Binance, manual) y su tasa
+ * congelada si existe, en lugar de aplicar una tasa genérica a todos.
+ */
+export function convertQuoteAmount(quote, amount, targetCurrency, brand = {}, liveRates = {}) {
+  const value = Number(amount) || 0;
+  const fromCurrency = quote?.currency || 'EUR';
+  if (!targetCurrency || fromCurrency === targetCurrency) return value;
+  const sourceRate = Number(getQuoteRate(quote, brand, liveRates).rate) || 0;
+  const targetRate = Number(brand?.vesRate) || 0;
+  if (sourceRate > 0 && targetRate > 0) return (value * sourceRate) / targetRate;
+  return convertAmount(value, fromCurrency, targetCurrency, brand, liveRates);
+}
+
 export function convertAmount(amount, fromCurrency, toCurrency, brand = {}, liveRates = {}) {
   const value = Number(amount) || 0;
   if (!fromCurrency || !toCurrency || fromCurrency === toCurrency) return value;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildOrderQuote, formatOrderNumber } from '../src/js/quote.js';
+import { buildOrderQuote, buildQuoteMessage, formatOrderNumber } from '../src/js/quote.js';
 import { DEFAULT_BRAND } from '../src/js/defaults.js';
 
 const order = {
@@ -69,4 +69,17 @@ test('buildQuoteMessage omite el número cuando la cotización aún no se ha gua
 test('buildQuoteMessage acepta quoteNumber', () => {
   const text = buildOrderQuote({ quoteNumber: 15, clientName: 'Ana' }, [items[1]], DEFAULT_BRAND);
   assert.match(text, /Cotización #0015/);
+});
+
+test('buildQuoteMessage usa la moneda y la tasa efectiva del pedido', () => {
+  const text = buildQuoteMessage(
+    { ...order, orderNumber: 9, currency: 'USD' },
+    items,
+    { ...DEFAULT_BRAND, workingCurrency: 'EUR', showVes: true },
+    { rate: 950, source: 'usd_binance', locked: true }
+  );
+  assert.match(text, /Total: \$31\.50/);
+  assert.match(text, /Bs\. 29\.925,00/);
+  assert.match(text, /Referencia a tasa 950\.00 Bs\.\/USD/);
+  assert.doesNotMatch(text, /€/);
 });

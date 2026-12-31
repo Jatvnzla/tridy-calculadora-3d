@@ -15,7 +15,7 @@ import { useApp } from '../context/AppProvider.jsx';
 import { Button, EmptyState, Badge } from '../components/ui.jsx';
 import OrderCard from '../components/OrderCard.jsx';
 import { formatMoney, formatVes } from '../js/calculator.js';
-import { convertAmount } from '../js/currency.js';
+import { convertQuoteAmount } from '../js/currency.js';
 import {
   getPaymentStatus,
   getPriority,
@@ -40,13 +40,16 @@ export default function DashboardPage({ onNavigate, onNewQuote }) {
   const urgentCount = activeOrders.filter((order) => order.priority === 'urgente').length;
   const pendingPayments = orders
     .filter((order) => order.paymentStatus !== 'pagado')
-    .map((order) => ({ order, totals: computeOrderTotals(order.items, order.discountPct) }))
-    .sort((a, b) => b.totals.total - a.totals.total);
-  const receivable = pendingPayments.reduce(
-    (sum, entry) =>
-      sum + convertAmount(entry.totals.total, entry.order.currency || 'EUR', workingCurrency, brand, liveRates),
-    0
-  );
+    .map((order) => {
+      const totals = computeOrderTotals(order.items, order.discountPct);
+      return {
+        order,
+        totals,
+        amountDue: convertQuoteAmount(order, totals.total, workingCurrency, brand, liveRates),
+      };
+    })
+    .sort((a, b) => b.amountDue - a.amountDue);
+  const receivable = pendingPayments.reduce((sum, entry) => sum + entry.amountDue, 0);
   const inProduction = orders.filter((order) =>
     ['en_cola', 'imprimiendo', 'post_proceso'].includes(order.productionStatus)
   ).length;
