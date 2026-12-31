@@ -20,9 +20,10 @@ import { useApp } from '../context/AppProvider.jsx';
 import { Badge, Button, EmptyState, Modal } from '../components/ui.jsx';
 import { formatDuration, formatMoney, formatVes } from '../js/calculator.js';
 import { formatDateTime } from '../lib/format.js';
-import { buildDraftFromPublicRequest, updatePublicQuoteRequest } from '../lib/services.js';
+import { buildDraftItemsFromPublicRequest, updatePublicQuoteRequest } from '../lib/services.js';
 import { safeExternalUrl } from '../lib/browser.js';
 import { formatOrderNumber } from '../js/quote.js';
+import { colorName } from '../lib/portalWizard.js';
 
 const STATUS_META = {
   pendiente: { label: 'Pendiente', tone: 'amber', icon: Clock },
@@ -71,9 +72,17 @@ export default function RequestsPage({ onNavigate }) {
     return publicRequests.filter((request) => {
       if (status !== 'todas' && request.status !== status) return false;
       if (!term) return true;
-      return [request.reference, request.clientName, request.clientPhone, request.modelTitle]
-        .filter(Boolean)
-        .some((value) => String(value).toLowerCase().includes(term));
+      const searchable = [
+        request.reference,
+        request.clientName,
+        request.clientPhone,
+        ...(request.items || []).flatMap((item) => [
+          item.modelTitle,
+          item.profileName,
+          ...(item.lines || []).map((line) => line.materialName),
+        ]),
+      ];
+      return searchable.filter(Boolean).some((value) => String(value).toLowerCase().includes(term));
     });
   }, [publicRequests, search, status]);
 
@@ -99,15 +108,21 @@ export default function RequestsPage({ onNavigate }) {
       const existingQuote = linkedQuoteFor(request);
       let saved = existingQuote;
       if (!saved) {
-        const item = buildDraftFromPublicRequest(request, { filaments, printers, brand });
+        const draftItems = buildDraftItemsFromPublicRequest(request, { filaments, printers, brand });
         const noteLines = [`Solicitud ${request.reference} recibida desde el portal público.`];
-        if (request.modelUrl) noteLines.push(`Modelo: ${request.modelUrl}`);
-        if (request.profileName) noteLines.push(`Perfil: ${request.profileName}`);
+        for (const item of request.items || []) {
+          if (item.modelUrl) noteLines.push(`Modelo: ${item.modelUrl}`);
+          if (item.profileName) noteLines.push(`Perfil: ${item.profileName}`);
+        }
+        const itemCount = draftItems.length;
         const payload = {
           id: request.id,
           clientName: request.clientName,
           clientPhone: request.clientPhone,
-          title: request.modelTitle || `Solicitud ${request.reference}`,
+          title:
+            itemCount > 1
+              ? `Solicitud ${request.reference} · ${itemCount} modelos`
+              : request.modelTitle || `Solicitud ${request.reference}`,
           notes: noteLines.join('\n'),
           discountPct: 0,
           productionStatus: 'por_hacer',
@@ -122,7 +137,7 @@ export default function RequestsPage({ onNavigate }) {
           approvedAt: null,
           rejectedAt: null,
         };
-        saved = await createOrUpdateQuote(payload, [item], { isNew: true });
+        saved = await createOrUpdateQuote(payload, draftItems, { isNew: true });
       }
       if (request.status !== 'aceptada' || request.convertedQuoteId !== saved.id) {
         await updatePublicQuoteRequest(request.id, {
@@ -135,7 +150,7 @@ export default function RequestsPage({ onNavigate }) {
       pushToast(
         existingQuote
           ? 'Solicitud vinculada con su cotización'
-          : 'Solicitud aceptada · cotización en borrador creada'
+          : `Solicitud aceptada · cotización borrador con ${request.itemCount || 1} ${request.itemCount === 1 ? 'producto' : 'productos'}`
       );
       const target =
         saved.quoteStatus === 'aprobada' ? `/pedidos/${saved.id}` : `/cotizaciones/${saved.id}`;
@@ -182,7 +197,7 @@ export default function RequestsPage({ onNavigate }) {
           <span className="eyebrow">Solicitudes del portal</span>
           <h1>Solicitudes</h1>
           <p>
-            Cotizaciones base que llegan desde el portal público. Acéptalas para revisar el modelo con tus costos
+            Solicitudes del portal público con uno o varios modelos. Acéptalas para revisar los productos con tus costos
             internos o recházalas indicando el motivo.
           </p>
         </div>
@@ -293,7 +308,7 @@ export default function RequestsPage({ onNavigate }) {
               const meta = STATUS_META[request.status] || STATUS_META.pendiente;
               const StatusIcon = meta.icon;
               const quote = linkedQuoteFor(request);
-              const modelUrl = safeExternalUrl(request.modelUrl);
+              const items = request.items || [];
               const vesTotal = request.estimatedTotalVes || request.estimatedTotal * request.exchangeRate;
               return (
                 <article key={request.id} className={`request-card request-card-${request.status}`}>
@@ -308,17 +323,14 @@ export default function RequestsPage({ onNavigate }) {
                     </Badge>
                   </header>
 
-                  <div className="request-main">
-                    <div>
-                      <h2>{request.modelTitle || 'Modelo sin título'}</h2>
-                      <div className="request-client-line">
-                        <span>
-                          <User size={14} aria-hidden="true" /> {request.clientName}
-                        </span>
-                        <a href={`tel:${request.clientPhone}`}>
-                          <Phone size={14} aria-hidden="true" /> {request.clientPhone}
-                        </a>
-                      </div>
+                  <div className="request-summary-row">
+                    <div className="request-client-line">
+                      <span>
+                        <User size={14} aria-hidden="true" /> {request.clientName}
+                      </span>
+                      <a href={`tel:${request.clientPhone}`}>
+                        <Phone size={14} aria-hidden="true" /> {request.clientPhone}
+                      </a>
                     </div>
                     <div className="request-price">
                       <small>Estimado público</small>
@@ -329,28 +341,58 @@ export default function RequestsPage({ onNavigate }) {
                     </div>
                   </div>
 
-                  <div className="request-specs">
-                    <span>
-                      <span
-                        className="client-color-dot"
-                        style={{ background: request.materialColor || '#AAFF01' }}
-                      />
-                      {request.materialName || 'Material'} · {request.materialType || '—'}
-                    </span>
-                    <span>
-                      <Package size={14} aria-hidden="true" /> {request.quantity} u.
-                    </span>
-                    <span>
-                      <Weight size={14} aria-hidden="true" /> {Number(request.grams || 0).toFixed(1)} g
-                    </span>
-                    <span>
-                      <Timer size={14} aria-hidden="true" /> {formatDuration(request.seconds)}
-                    </span>
+                  <div className="request-items">
+                    {items.map((item, index) => {
+                      const itemLink = safeExternalUrl(item.modelUrl);
+                      return (
+                        <section className="request-item" key={`${request.id}-${index}`}>
+                          <div className="request-item-head">
+                            <div>
+                              <h3>{item.modelTitle || 'Modelo sin título'}</h3>
+                              {item.profileName ? <small>{item.profileName}</small> : null}
+                            </div>
+                            {itemLink ? (
+                              <a href={itemLink} target="_blank" rel="noopener noreferrer">
+                                Ver <ExternalLink size={12} aria-hidden="true" />
+                              </a>
+                            ) : null}
+                          </div>
+                          <div className="request-item-meta">
+                            <span><Package size={13} aria-hidden="true" /> {item.quantity} u.</span>
+                            <span><Weight size={13} aria-hidden="true" /> {Number(item.grams || 0).toFixed(1)} g/u</span>
+                            <span><Timer size={13} aria-hidden="true" /> {formatDuration(item.seconds)}</span>
+                            {Number(item.estimatedTotal) > 0 ? (
+                              <span className="request-item-subtotal">
+                                {formatMoney(item.estimatedTotal, request.currency)}
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="request-item-lines">
+                            {(item.lines || []).map((line, lineIndex) => {
+                              const cleanLineType =
+                                line.materialType &&
+                                line.materialType.toUpperCase() !== (line.materialName || '').toUpperCase()
+                                  ? line.materialType
+                                  : '';
+                              return (
+                                <span className="request-line-chip" key={`${request.id}-${index}-${lineIndex}`}>
+                                  <span
+                                    className="client-color-dot"
+                                    style={{ background: line.materialColor || '#AAFF01' }}
+                                  />
+                                  {line.materialName || line.materialType || 'Material'}
+                                  {line.materialName && cleanLineType ? ` · ${cleanLineType}` : ''}
+                                  <small>
+                                    {colorName(line.materialColor)} · {Number(line.grams || 0).toFixed(1)} g
+                                  </small>
+                                </span>
+                              );
+                            })}
+                          </div>
+                        </section>
+                      );
+                    })}
                   </div>
-
-                  {request.profileName ? (
-                    <p className="request-profile">Perfil: {request.profileName}</p>
-                  ) : null}
 
                   {request.status === 'rechazada' && request.rejectionReason ? (
                     <p className="request-rejection-note">
@@ -360,11 +402,6 @@ export default function RequestsPage({ onNavigate }) {
 
                   <footer className="request-actions">
                     <div className="request-links">
-                      {modelUrl ? (
-                        <a href={modelUrl} target="_blank" rel="noopener noreferrer">
-                          Ver modelo <ExternalLink size={14} aria-hidden="true" />
-                        </a>
-                      ) : null}
                       {quote ? (
                         <span>
                           {quote.quoteStatus === 'aprobada'

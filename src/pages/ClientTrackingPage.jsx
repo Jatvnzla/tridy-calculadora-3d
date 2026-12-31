@@ -8,16 +8,18 @@ import {
   MessageCircle,
   Package,
   RefreshCw,
+  Weight,
   ShieldCheck,
   XCircle,
 } from 'lucide-react';
 import ClientShell from '../components/ClientShell.jsx';
 import { Button } from '../components/ui.jsx';
 import { formatDateTime } from '../lib/format.js';
-import { formatMoney, formatVes } from '../js/calculator.js';
+import { formatDuration, formatMoney, formatVes } from '../js/calculator.js';
 import { useApp } from '../context/AppProvider.jsx';
 import { fetchPortalConfig, fetchPublicRequest } from '../lib/publicPortal.js';
-import { copyToClipboard, whatsappPhone } from '../lib/browser.js';
+import { copyToClipboard, safeExternalUrl, whatsappPhone } from '../lib/browser.js';
+import { colorName } from '../lib/portalWizard.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -27,7 +29,7 @@ const STATUS_META = {
     tone: 'amber',
     icon: Clock,
     heading: 'Recibimos tu solicitud',
-    text: 'El equipo está revisando el modelo y los detalles de impresión. Te contactaremos por WhatsApp con el precio final.',
+    text: 'El equipo está revisando los modelos y los detalles de impresión. Te contactaremos por WhatsApp con el precio final.',
   },
   aceptada: {
     label: 'Aceptada',
@@ -41,7 +43,7 @@ const STATUS_META = {
     tone: 'red',
     icon: XCircle,
     heading: 'No pudimos aceptar esta solicitud',
-    text: 'Escríbenos por WhatsApp si quieres revisar el motivo o cotizar otro modelo.',
+    text: 'Escríbenos por WhatsApp si quieres revisar el motivo o cotizar otros modelos.',
   },
 };
 
@@ -53,7 +55,35 @@ function materialLabel(name = '', type = '') {
   return `${cleanName} · ${cleanType}`;
 }
 
+function trackingItems(request) {
+  if (Array.isArray(request.items) && request.items.length) return request.items;
+  return [
+    {
+      model_url: request.model_url || '',
+      model_title: request.model_title || '',
+      profile_name: '',
+      seconds: 0,
+      grams: Number(request.grams) || 0,
+      quantity: Number(request.quantity) || 1,
+      estimated_unit_price: Number(request.estimated_unit_price) || 0,
+      estimated_total: Number(request.estimated_total) || 0,
+      lines: [
+        {
+          filament_id: request.filament_id || '',
+          material_name: request.material_name || '',
+          material_type: request.material_type || '',
+          material_color: request.material_color || '#10B981',
+          grams: Number(request.grams) || 0,
+        },
+      ],
+    },
+  ];
+}
+
 function buildTrackingMessage(request) {
+  const titles = trackingItems(request)
+    .map((item) => item.model_title)
+    .filter(Boolean);
   const statusLine =
     request.status === 'aceptada'
       ? 'Vi que fue aceptada y quiero coordinar los siguientes pasos.'
@@ -63,7 +93,7 @@ function buildTrackingMessage(request) {
   return [
     `Hola, soy ${request.client_name || 'un cliente'}.`,
     `Te escribo por mi solicitud *${request.reference}*.`,
-    request.model_title ? `Modelo: ${request.model_title}` : '',
+    titles.length ? `${titles.length === 1 ? 'Modelo' : 'Modelos'}: ${titles.join(' · ')}` : '',
     statusLine,
   ]
     .filter(Boolean)
@@ -162,6 +192,8 @@ export default function ClientTrackingPage({ token = '' }) {
   const waHref = `https://wa.me/${waNumber}?text=${encodeURIComponent(buildTrackingMessage(request))}`;
   const showVes = (config ? config.showVes !== false : true) && Number(request.estimated_total_ves) > 0;
   const vesLabel = request.ves_label || config?.vesLabel || 'Bs.';
+  const items = trackingItems(request);
+  const totalUnits = items.reduce((sum, item) => sum + Math.max(1, Number(item.quantity) || 1), 0);
 
   return (
     <ClientShell config={shellConfig} compact>
@@ -175,7 +207,7 @@ export default function ClientTrackingPage({ token = '' }) {
             <div>
               <span className="client-eyebrow">Seguimiento de solicitud</span>
               <h1>{request.reference}</h1>
-              <p>Creada el {formatDateTime(request.created_at)}</p>
+              <p>Creada el {formatDateTime(request.created_at)} · {request.client_name}</p>
             </div>
             <span className={`client-status-pill status-${request.status}`}>
               <StatusIcon size={16} aria-hidden="true" /> {meta.label}
@@ -202,46 +234,68 @@ export default function ClientTrackingPage({ token = '' }) {
           <div className="client-tracking-grid">
             <div className="client-tracking-summary">
               <span className="client-eyebrow">Tu solicitud</span>
-              <h2>{request.model_title || 'Modelo sin título'}</h2>
-              <dl className="client-summary-list">
-                <div>
-                  <dt>Material</dt>
-                  <dd>
-                    <span className="client-color-dot" style={{ background: request.material_color || '#AAFF01' }} />
-                    {materialLabel(request.material_name, request.material_type)}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Cantidad</dt>
-                  <dd>{request.quantity}</dd>
-                </div>
-                <div>
-                  <dt>Cliente</dt>
-                  <dd>{request.client_name}</dd>
-                </div>
-                <div>
-                  <dt>Enlace del modelo</dt>
-                  <dd>
-                    {request.model_url ? (
-                      <a href={request.model_url} target="_blank" rel="noopener noreferrer" className="client-inline-link">
-                        Ver modelo <ExternalLink size={13} aria-hidden="true" />
-                      </a>
-                    ) : (
-                      'No indicado'
-                    )}
-                  </dd>
-                </div>
-              </dl>
+              <h2>{items.length === 1 ? items[0].model_title || 'Modelo sin título' : `${items.length} modelos cotizados`}</h2>
+              <div className="client-tracking-models">
+                {items.map((item, index) => {
+                  const link = safeExternalUrl(item.model_url);
+                  const quantity = Math.max(1, Number(item.quantity) || 1);
+                  return (
+                    <article className="client-tracking-model" key={`${request.reference}-${index}`}>
+                      <div className="client-tracking-model-head">
+                        <div>
+                          <h3>{item.model_title || 'Modelo sin título'}</h3>
+                          {item.profile_name ? <small>{item.profile_name}</small> : null}
+                        </div>
+                        {link ? (
+                          <a href={link} target="_blank" rel="noopener noreferrer" className="client-inline-link">
+                            Ver <ExternalLink size={13} aria-hidden="true" />
+                          </a>
+                        ) : null}
+                      </div>
+                      <div className="client-tracking-model-meta">
+                        <span><Package size={13} aria-hidden="true" /> {quantity} u.</span>
+                        <span><Weight size={13} aria-hidden="true" /> {Number(item.grams || 0).toFixed(1)} g/u</span>
+                        {Number(item.seconds) > 0 ? (
+                          <span><Clock size={13} aria-hidden="true" /> {formatDuration(item.seconds)}</span>
+                        ) : null}
+                        {Number(item.estimated_total) > 0 ? (
+                          <strong>{formatMoney(item.estimated_total, request.currency)}</strong>
+                        ) : null}
+                      </div>
+                      <div className="client-tracking-model-lines">
+                        {(item.lines || []).map((line, lineIndex) => (
+                          <span className="client-tracking-line" key={`${request.reference}-${index}-${lineIndex}`}>
+                            <span
+                              className="client-color-dot"
+                              style={{ background: line.material_color || '#10B981' }}
+                            />
+                            <span>
+                              {materialLabel(line.material_name, line.material_type)}
+                              <small>
+                                {colorName(line.material_color)} · {Number(line.grams || 0).toFixed(1)} g/u
+                              </small>
+                            </span>
+                          </span>
+                        ))}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="client-tracking-price">
               <span className="client-estimate-label">Precio base estimado</span>
               <strong>{formatMoney(request.estimated_total, request.currency)}</strong>
-              {Number(request.quantity) > 1 ? (
+              {items.length === 1 && Number(items[0].quantity) > 1 ? (
                 <small>
-                  {formatMoney(request.estimated_unit_price, request.currency)} por unidad · {request.quantity} unidades
+                  {formatMoney(items[0].estimated_unit_price, request.currency)} por unidad · {items[0].quantity} unidades
                 </small>
-              ) : null}
+              ) : (
+                <small>
+                  {items.length} {items.length === 1 ? 'modelo' : 'modelos'} · {totalUnits} {totalUnits === 1 ? 'unidad' : 'unidades'}
+                </small>
+              )}
               {showVes ? (
                 <span className="client-estimate-ves">
                   Aprox. {formatVes(request.estimated_total_ves, vesLabel)} a tasa {Number(request.exchange_rate).toFixed(2)}

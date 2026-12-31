@@ -35,6 +35,16 @@ export async function createPublicQuoteRequest(payload) {
   return data;
 }
 
+export async function createPublicQuoteRequestMulti(payload) {
+  const { data, error } = await supabase.rpc('create_public_quote_request_multi', {
+    p_client_name: payload.clientName,
+    p_client_phone: payload.clientPhone,
+    p_items: payload.items,
+  });
+  if (error) throw new Error(error.message || 'No se pudo crear la solicitud.');
+  return data;
+}
+
 export async function fetchPublicRequest(token) {
   const { data, error } = await supabase.rpc('get_public_quote_request', { p_token: token });
   if (error) throw new Error(error.message || 'No se pudo consultar la solicitud.');

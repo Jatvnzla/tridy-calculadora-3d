@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   ArrowRight,
   Check,
   CheckCircle2,
@@ -10,80 +11,323 @@ import {
   Link2,
   MessageCircle,
   Minus,
-  Package,
   Plus,
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Weight,
 } from 'lucide-react';
 import ClientShell from '../components/ClientShell.jsx';
-import { Button } from '../components/ui.jsx';
+import { Button, IconButton } from '../components/ui.jsx';
 import { formatDuration, formatMoney, formatVes } from '../js/calculator.js';
 import { copyToClipboard, safeExternalUrl, whatsappPhone } from '../lib/browser.js';
 import {
   analyzeModelLink,
-  createPublicQuoteRequest,
+  createPublicQuoteRequestMulti,
   fetchPortalConfig,
 } from '../lib/publicPortal.js';
+import {
+  MAX_MODEL_COLORS,
+  MAX_PORTAL_MODELS,
+  MAX_PORTAL_QUANTITY,
+  PORTAL_CONTACT_STORAGE_KEY,
+  addColorLine,
+  buildInitialLines,
+  buildPublicItems,
+  changeColorLineMaterial,
+  colorName,
+  linesGramsTotal,
+  makePortalId,
+  materialForLine,
+  materialName,
+  modelGramsForUnit,
+  removeColorLine,
+  selectedProfile,
+  validatePortalModels,
+} from '../lib/portalWizard.js';
 
-function normalType(value = '') {
-  return String(value || '').trim().toUpperCase();
+const STEPS = [
+  { id: 1, label: 'Datos' },
+  { id: 2, label: 'Modelos' },
+  { id: 3, label: 'Materiales' },
+  { id: 4, label: 'Resumen' },
+];
+
+function readStoredContact() {
+  try {
+    const raw = window.localStorage.getItem(PORTAL_CONTACT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    if (!parsed.name && !parsed.phone) return null;
+    return { name: String(parsed.name || ''), phone: String(parsed.phone || '') };
+  } catch {
+    return null;
+  }
 }
 
-function materialLabel(name = '', type = '') {
-  const cleanName = String(name || '').trim();
-  const cleanType = String(type || '').trim();
-  if (!cleanName) return cleanType || 'Material';
-  if (!cleanType || cleanName.toUpperCase() === cleanType.toUpperCase()) return cleanName;
-  return `${cleanName} · ${cleanType}`;
+function saveStoredContact(contact) {
+  try {
+    window.localStorage.setItem(PORTAL_CONTACT_STORAGE_KEY, JSON.stringify({ name: contact.name, phone: contact.phone }));
+  } catch {
+    // El navegador puede bloquear el almacenamiento local; el cotizador sigue funcionando.
+  }
 }
 
-function materialMessageLabel(name = '', type = '') {
-  const cleanName = String(name || '').trim();
-  const cleanType = String(type || '').trim();
-  if (!cleanType || cleanName.toUpperCase() === cleanType.toUpperCase()) return cleanName || cleanType || 'Material';
-  return cleanName ? `${cleanName} (${cleanType})` : cleanType;
+function clearStoredContact() {
+  try {
+    window.localStorage.removeItem(PORTAL_CONTACT_STORAGE_KEY);
+  } catch {
+    // Ignorar almacenamiento no disponible.
+  }
+}
+
+function contactErrorMessage(contact) {
+  if (String(contact.name || '').trim().length < 2) {
+    return 'Escribe tu nombre para que sepamos con quién hablar.';
+  }
+  if (whatsappPhone(contact.phone).length < 7) {
+    return 'Escribe un número de WhatsApp válido.';
+  }
+  return '';
+}
+
+function comparableUrl(value) {
+  const safe = safeExternalUrl(value);
+  return safe ? safe.replace(/\/+$/, '') : String(value || '').trim();
 }
 
 function trackingAddress(token) {
   return `${window.location.origin}/cliente/estado/${token}`;
 }
 
-function buildClientWhatsapp(result, form, trackingUrl, vesLabel = 'Bs.') {
-  const currencyLine = result.ves_rate > 0
-    ? ` (aprox. ${formatVes(result.estimated_total_ves, vesLabel)})`
-    : '';
+function messageMaterialLabel(name = '', type = '') {
+  const cleanName = String(name || '').trim();
+  const cleanType = String(type || '').trim();
+  if (!cleanType || cleanName.toUpperCase() === cleanType.toUpperCase()) return cleanName || cleanType || 'Material';
+  return cleanName ? `${cleanName} (${cleanType})` : cleanType;
+}
+
+function requestItemsFromResult(result) {
+  if (Array.isArray(result?.items) && result.items.length) return result.items;
   return [
-    `Hola, soy ${form.name.trim()}.`,
-    `Quiero cotizar este modelo de ${result.business_name || 'impresión 3D'}:`,
-    `*${result.model_title || 'Modelo sin título'}*`,
-    `Enlace: ${form.url.trim()}`,
-    `Material: ${materialMessageLabel(result.material_name, result.material_type)}`,
-    `Cantidad: ${result.quantity}`,
-    `Precio base estimado: ${formatMoney(result.estimated_total, result.currency)}${currencyLine}`,
-    `Referencia: *${result.reference}*`,
+    {
+      model_url: '',
+      model_title: result?.model_title || 'Modelo sin título',
+      profile_name: '',
+      quantity: Number(result?.quantity) || 1,
+      grams: 0,
+      estimated_total: Number(result?.estimated_total) || 0,
+      lines: [
+        {
+          material_name: result?.material_name || '',
+          material_type: result?.material_type || '',
+          material_color: result?.material_color || '#10B981',
+          grams: 0,
+        },
+      ],
+    },
+  ];
+}
+
+function buildClientWhatsapp(result, contact, trackingUrl, vesLabel = 'Bs.') {
+  const currency = result.currency || 'EUR';
+  const money = (value) => formatMoney(value, currency);
+  const items = requestItemsFromResult(result);
+  const vesLine =
+    Number(result.ves_rate) > 0
+      ? ` (aprox. ${formatVes(result.estimated_total_ves, vesLabel)})`
+      : '';
+  const lines = [
+    `Hola, soy ${contact.name.trim()}.`,
+    'Quiero cotizar estos modelos:',
     '',
-    'Entiendo que es un precio base estimado y que puede subir o bajar después de revisar el modelo y acordar el precio final.',
-    ...(trackingUrl ? [`Seguimiento de mi solicitud: ${trackingUrl}`] : []),
-  ].join('\n');
+  ];
+
+  items.forEach((item, index) => {
+    const quantity = Math.max(1, Number(item.quantity) || 1);
+    lines.push(`${index + 1}. *${item.model_title || 'Modelo sin título'}* ×${quantity}`);
+    if (item.model_url) lines.push(`   Enlace: ${item.model_url}`);
+    if (item.profile_name) lines.push(`   Perfil: ${item.profile_name}`);
+    (item.lines || []).forEach((line) => {
+      lines.push(
+        `   • ${messageMaterialLabel(line.material_name, line.material_type)} (${colorName(
+          line.material_color
+        )}), ${Number(line.grams || 0).toFixed(1)} g/u`
+      );
+    });
+    lines.push(`   Subtotal estimado: ${money(item.estimated_total)}`);
+    lines.push('');
+  });
+
+  lines.push(`Total estimado: *${money(result.estimated_total)}*${vesLine}`);
+  lines.push(`Referencia: *${result.reference}*`);
+  lines.push('');
+  lines.push(
+    'Entiendo que es un precio base estimado y que puede subir o bajar después de revisar los modelos y acordar el precio final.'
+  );
+  if (trackingUrl) lines.push(`Seguimiento de mi solicitud: ${trackingUrl}`);
+  return lines.join('\n');
+}
+
+function WizardProgress({ step }) {
+  return (
+    <ol className="client-wizard-progress" aria-label="Pasos de la cotización">
+      {STEPS.map((item) => {
+        const state = item.id < step ? 'done' : item.id === step ? 'active' : '';
+        return (
+          <li
+            key={item.id}
+            className={`client-progress-step ${state}`}
+            aria-current={item.id === step ? 'step' : undefined}
+          >
+            <span className="client-progress-num" aria-hidden="true">
+              {state === 'done' ? <Check size={13} /> : item.id}
+            </span>
+            <span className="client-progress-label">{item.label}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function FormError({ message }) {
+  if (!message) return null;
+  return (
+    <p className="form-error" role="alert">
+      <AlertTriangle size={17} aria-hidden="true" /> <span>{message}</span>
+    </p>
+  );
+}
+
+function ContactFields({ contact, onChange, autoFocus = false }) {
+  return (
+    <div className="client-form-grid">
+      <label className="field" htmlFor="client-name">
+        <span className="field-label">Nombre</span>
+        <input
+          id="client-name"
+          className="input"
+          type="text"
+          autoComplete="name"
+          placeholder="Nombre y apellido"
+          value={contact.name}
+          onChange={(event) => onChange('name', event.target.value)}
+          required
+          maxLength={120}
+          autoFocus={autoFocus}
+        />
+      </label>
+      <label className="field" htmlFor="client-phone">
+        <span className="field-label">WhatsApp</span>
+        <input
+          id="client-phone"
+          className="input"
+          type="tel"
+          inputMode="tel"
+          autoComplete="tel"
+          placeholder="0412 123 4567"
+          value={contact.phone}
+          onChange={(event) => onChange('phone', event.target.value)}
+          required
+          maxLength={25}
+        />
+      </label>
+    </div>
+  );
+}
+
+function ModelMaterialLines({ model, materials, onAddColor, onRemoveColor, onColorMaterial }) {
+  const maxColors = Math.min(MAX_MODEL_COLORS, materials.length);
+  return (
+    <>
+      <div className="client-color-lines">
+        {model.lines.map((line, index) => {
+          const material = materialForLine(materials, line) || materials[0];
+          const inputId = `color-${model.id}-${line.id}`;
+          return (
+            <div className="client-color-line" key={line.id}>
+              <span
+                className="client-color-line-swatch"
+                style={{ background: material?.color || '#10B981' }}
+                aria-hidden="true"
+              />
+              <div className="client-color-line-body">
+                <label htmlFor={inputId}>Color {index + 1}</label>
+                <select
+                  id={inputId}
+                  className="select"
+                  value={line.filamentId}
+                  onChange={(event) => onColorMaterial(index, event.target.value)}
+                  aria-label={`Material para color ${index + 1} de ${model.title}`}
+                >
+                  {materials.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {materialName(option)}
+                    </option>
+                  ))}
+                </select>
+                <small>
+                  {material ? colorName(material.color) : 'Color'} · {Number(line.grams || 0).toFixed(1)} g/u
+                </small>
+              </div>
+              {model.lines.length > 1 ? (
+                <IconButton
+                  label={`Quitar color ${index + 1} de ${model.title}`}
+                  variant="danger"
+                  onClick={() => onRemoveColor(index)}
+                >
+                  <Trash2 size={15} />
+                </IconButton>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+      <div className="client-color-actions">
+        <button
+          type="button"
+          className="client-add-color"
+          onClick={onAddColor}
+          disabled={model.lines.length >= maxColors}
+        >
+          <Plus size={15} aria-hidden="true" /> Agregar otro color
+        </button>
+        <span>
+          {model.lines.length} de {maxColors} colores
+        </span>
+      </div>
+      {model.lines.length > 1 ? (
+        <p className="client-color-hint">
+          Los gramos se reparten automáticamente entre los colores elegidos. El equipo puede ajustar el reparto al
+          revisar tu solicitud.
+        </p>
+      ) : null}
+    </>
+  );
 }
 
 export default function ClientPortalPage() {
   const [config, setConfig] = useState(null);
   const [status, setStatus] = useState('loading');
   const [loadError, setLoadError] = useState('');
-  const [form, setForm] = useState({ name: '', phone: '', url: '' });
-  const [model, setModel] = useState(null);
-  const [profileId, setProfileId] = useState(null);
-  const [materialId, setMaterialId] = useState('');
-  const [quantity, setQuantity] = useState(1);
+  const [step, setStep] = useState(1);
+  const [contact, setContact] = useState({ name: '', phone: '' });
+  const [contactReady, setContactReady] = useState(false);
+  const [hasStoredContact, setHasStoredContact] = useState(false);
+  const [models, setModels] = useState([]);
+  const [linkInput, setLinkInput] = useState('');
   const [analyzing, setAnalyzing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [formError, setFormError] = useState('');
+  const [error, setError] = useState('');
   const [result, setResult] = useState(null);
   const [copied, setCopied] = useState(false);
-  const resultRef = useRef(null);
+  const [contactReturnStep, setContactReturnStep] = useState(null);
+
+  const materials = useMemo(() => config?.materials || [], [config]);
+  const businessName = config?.business?.name || 'TRiDY';
 
   async function loadConfig() {
     setStatus('loading');
@@ -92,10 +336,6 @@ export default function ClientPortalPage() {
       const data = await fetchPortalConfig();
       if (!data) throw new Error('El portal todavía no tiene configuración.');
       setConfig(data);
-      setMaterialId((current) => {
-        if (current && data.materials?.some((m) => m.id === current)) return current;
-        return data.materials?.[0]?.id || '';
-      });
       setStatus('ready');
     } catch (err) {
       setLoadError(err?.message || 'No se pudo cargar el portal.');
@@ -108,121 +348,208 @@ export default function ClientPortalPage() {
   }, []);
 
   useEffect(() => {
-    if (result) {
-      resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const stored = readStoredContact();
+    if (stored) {
+      setContact(stored);
+      setHasStoredContact(true);
     }
-  }, [result]);
-
-  const materials = config?.materials || [];
-  const selectedMaterial = useMemo(
-    () => materials.find((m) => m.id === materialId) || materials[0] || null,
-    [materials, materialId]
-  );
-  const selectedProfile = useMemo(
-    () => model?.profiles?.find((p) => Number(p.id) === Number(profileId)) || model?.profiles?.[0] || null,
-    [model, profileId]
-  );
-  const businessName = config?.business?.name || 'TRiDY';
-  const coverUrl = safeExternalUrl(model?.coverUrl || selectedProfile?.cover || '');
-  const hasMaterials = materials.length > 0;
+    setContactReady(true);
+  }, []);
 
   useEffect(() => {
-    if (result) {
-      document.title = `Seguimiento ${result.reference} · ${result.business_name || businessName}`;
+    if (!contactReady) return;
+    if (String(contact.name || '').trim() || String(contact.phone || '').trim()) {
+      saveStoredContact(contact);
+      setHasStoredContact(true);
     } else {
-      document.title = `Cotiza tu impresión 3D · ${businessName}`;
+      clearStoredContact();
+      setHasStoredContact(false);
     }
+  }, [contact, contactReady]);
+
+  useEffect(() => {
+    document.title = result
+      ? `Solicitud ${result.reference} · ${result.business_name || businessName}`
+      : `Cotiza tu impresión 3D · ${businessName}`;
   }, [result, businessName]);
 
-  function updateLink(value) {
-    setForm((prev) => ({ ...prev, url: value }));
-    if (model || result) {
-      setModel(null);
-      setProfileId(null);
-      setFormError('');
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [step, result]);
+
+  function changeContact(field, value) {
+    setContact((prev) => ({ ...prev, [field]: value }));
+    setError('');
+  }
+
+  function forgetContact() {
+    clearStoredContact();
+    setContact({ name: '', phone: '' });
+    setHasStoredContact(false);
+    setError('');
+  }
+
+  function handleContactSubmit(event) {
+    event.preventDefault();
+    const message = contactErrorMessage(contact);
+    if (message) {
+      setError(message);
+      return;
     }
+    setError('');
+    setStep(contactReturnStep || 2);
+    setContactReturnStep(null);
   }
 
-  function chooseMaterialForProfile(profile) {
-    const hints = (profile?.filaments || [])
-      .map((f) => normalType(f.type))
-      .filter(Boolean);
-    const match = materials.find((m) => hints.includes(normalType(m.type)));
-    return match?.id || '';
+  function handleGoBack() {
+    setError('');
+    setStep((current) => Math.max(1, current - 1));
   }
 
-  async function handleAnalyze() {
-    const cleanUrl = form.url.trim();
-    setFormError('');
-    if (!safeExternalUrl(cleanUrl)) {
-      setFormError('Pega un enlace válido de MakerWorld o Printables (debe empezar por https://).');
+  async function handleAddModel(event) {
+    event.preventDefault();
+    setError('');
+    if (models.length >= MAX_PORTAL_MODELS) {
+      setError(`Puedes cotizar hasta ${MAX_PORTAL_MODELS} modelos por solicitud.`);
+      return;
+    }
+    if (!materials.length) {
+      setError('No hay materiales habilitados en el portal en este momento. Escríbenos por WhatsApp.');
+      return;
+    }
+    const cleanUrl = safeExternalUrl(linkInput.trim());
+    if (!cleanUrl) {
+      setError('Pega un enlace válido de MakerWorld o Printables (debe empezar por https://).');
+      return;
+    }
+    if (models.some((model) => comparableUrl(model.url) === comparableUrl(cleanUrl))) {
+      setError('Este modelo ya está en la lista. Puedes cambiar su cantidad en la tarjeta de abajo.');
       return;
     }
     setAnalyzing(true);
-    setResult(null);
     try {
       const data = await analyzeModelLink(cleanUrl);
-      setModel(data);
       const preferred =
-        data.profiles.find((p) => Number(p.id) === Number(data.selectedProfileId)) || data.profiles[0];
-      setProfileId(preferred?.id ?? null);
-      setMaterialId(chooseMaterialForProfile(preferred) || materials[0]?.id || '');
-      setQuantity(1);
+        data.profiles.find((profile) => Number(profile.id) === Number(data.selectedProfileId)) ||
+        data.profiles[0];
+      const newModel = {
+        id: makePortalId('model'),
+        url: data.url || cleanUrl,
+        title: data.title || 'Modelo sin título',
+        profiles: data.profiles,
+        selectedProfileId: preferred.id,
+        quantity: 1,
+        lines: buildInitialLines(preferred, Number(preferred.grams) || 0, materials),
+      };
+      setModels((prev) => [...prev, newModel]);
+      setLinkInput('');
     } catch (err) {
-      setModel(null);
-      setProfileId(null);
-      setFormError(err?.message || 'No se pudo analizar el enlace. Prueba con otro o escríbenos por WhatsApp.');
+      setError(err?.message || 'No se pudo analizar el enlace. Prueba con otro o escríbenos por WhatsApp.');
     } finally {
       setAnalyzing(false);
     }
   }
 
-  function handleProfileChange(value) {
-    const next = model?.profiles?.find((p) => String(p.id) === value) || null;
-    setProfileId(next?.id ?? null);
-    const suggested = chooseMaterialForProfile(next);
-    if (suggested) setMaterialId(suggested);
+  function removeModel(id) {
+    setError('');
+    setModels((prev) => prev.filter((model) => model.id !== id));
   }
 
-  function changeQuantity(delta) {
-    setQuantity((prev) => Math.min(50, Math.max(1, Number(prev) + delta)));
+  function updateModel(id, updater) {
+    setError('');
+    setModels((prev) => prev.map((model) => (model.id === id ? updater(model) : model)));
   }
 
-  async function handleCalculate(event) {
+  function handleProfileChange(id, profileId) {
+    updateModel(id, (model) => {
+      const profile = model.profiles.find((entry) => String(entry.id) === String(profileId));
+      if (!profile) return model;
+      return {
+        ...model,
+        selectedProfileId: profile.id,
+        lines: buildInitialLines(profile, Number(profile.grams) || 0, materials),
+      };
+    });
+  }
+
+  function handleQuantity(id, nextQuantity) {
+    const numeric = Number(nextQuantity);
+    const quantity = Math.min(
+      MAX_PORTAL_QUANTITY,
+      Math.max(1, Number.isFinite(numeric) ? Math.round(numeric) : 1)
+    );
+    updateModel(id, (model) => ({ ...model, quantity }));
+  }
+
+  function handleAddColor(id) {
+    updateModel(id, (model) => ({
+      ...model,
+      lines: addColorLine(model.lines, modelGramsForUnit(model), materials),
+    }));
+  }
+
+  function handleRemoveColor(id, index) {
+    updateModel(id, (model) => ({
+      ...model,
+      lines: removeColorLine(model.lines, modelGramsForUnit(model), index),
+    }));
+  }
+
+  function handleColorMaterial(id, index, filamentId) {
+    updateModel(id, (model) => ({
+      ...model,
+      lines: changeColorLineMaterial(model.lines, index, filamentId),
+    }));
+  }
+
+  function continueToMaterials() {
+    const message = validatePortalModels(models, materials, { materialsStep: false });
+    if (message) {
+      setError(message);
+      return;
+    }
+    if (!materials.length) {
+      setError('No hay materiales habilitados en el portal en este momento. Escríbenos por WhatsApp.');
+      return;
+    }
+    setError('');
+    setStep(3);
+  }
+
+  function continueToReview() {
+    const message = validatePortalModels(models, materials, { materialsStep: true });
+    if (message) {
+      setError(message);
+      return;
+    }
+    setError('');
+    setStep(4);
+  }
+
+  async function handleSubmit(event) {
     event.preventDefault();
-    setFormError('');
-    if (!model || !selectedProfile) {
-      setFormError('Analiza primero el enlace del modelo para obtener gramos y tiempo.');
+    setError('');
+    const contactProblem = contactErrorMessage(contact);
+    if (contactProblem) {
+      setError(contactProblem);
+      setStep(1);
       return;
     }
-    if (form.name.trim().length < 2) {
-      setFormError('Escribe tu nombre para que sepamos con quién hablar.');
-      return;
-    }
-    if (whatsappPhone(form.phone).length < 7) {
-      setFormError('Escribe un número de WhatsApp válido.');
-      return;
-    }
-    if (!selectedMaterial) {
-      setFormError('No hay materiales disponibles para cotizar en este momento. Escríbenos por WhatsApp.');
+    const modelProblem = validatePortalModels(models, materials, { materialsStep: true });
+    if (modelProblem) {
+      setError(modelProblem);
       return;
     }
     setSubmitting(true);
     try {
-      const created = await createPublicQuoteRequest({
-        clientName: form.name.trim(),
-        clientPhone: form.phone.trim(),
-        modelUrl: form.url.trim(),
-        modelTitle: model.title || 'Modelo sin título',
-        profileName: selectedProfile.title || '',
-        seconds: Number(selectedProfile.seconds) || 0,
-        grams: Number(selectedProfile.grams) || 0,
-        filamentId: selectedMaterial.id,
-        quantity,
+      const data = await createPublicQuoteRequestMulti({
+        clientName: String(contact.name || '').trim(),
+        clientPhone: String(contact.phone || '').trim(),
+        items: buildPublicItems(models),
       });
-      setResult(created);
+      setResult(data);
     } catch (err) {
-      setFormError(err?.message || 'No se pudo calcular el estimado. Inténtalo de nuevo.');
+      setError(err?.message || 'No se pudo calcular el estimado. Inténtalo de nuevo.');
     } finally {
       setSubmitting(false);
     }
@@ -230,12 +557,12 @@ export default function ClientPortalPage() {
 
   function startAnother() {
     setResult(null);
-    setModel(null);
-    setProfileId(null);
-    setForm((prev) => ({ name: prev.name, phone: prev.phone, url: '' }));
-    setFormError('');
+    setModels([]);
+    setLinkInput('');
+    setError('');
     setCopied(false);
-    setQuantity(1);
+    setContactReturnStep(null);
+    setStep(2);
   }
 
   async function copyTracking() {
@@ -279,14 +606,18 @@ export default function ClientPortalPage() {
   }
 
   if (result) {
+    const resultItems = requestItemsFromResult(result);
+    const totalUnits =
+      Number(result.total_units) ||
+      resultItems.reduce((sum, item) => sum + Math.max(1, Number(item.quantity) || 1), 0);
     const waNumber = whatsappPhone(result.whatsapp || config?.business?.whatsapp || '');
     const trackingUrl = trackingAddress(result.public_token);
-    const message = buildClientWhatsapp(result, form, trackingUrl, config?.vesLabel);
+    const message = buildClientWhatsapp(result, contact, trackingUrl, config?.vesLabel);
     const waHref = `https://wa.me/${waNumber}?text=${encodeURIComponent(message)}`;
     const showVes = config?.showVes !== false && Number(result.ves_rate) > 0;
     return (
       <ClientShell config={config} compact>
-        <div className="client-result-layout" ref={resultRef}>
+        <div className="client-result-layout">
           <section className="client-result-card">
             <span className="client-success-mark">
               <CheckCircle2 size={30} aria-hidden="true" />
@@ -294,21 +625,21 @@ export default function ClientPortalPage() {
             <span className="client-eyebrow">Solicitud {result.reference}</span>
             <h1>Tu estimado está listo</h1>
             <p className="client-result-lead">
-              Guardamos tu solicitud para que el equipo la revise. Envíala por WhatsApp para que la reciba y te
-              confirme el precio final.
+              Guardamos tu solicitud con {resultItems.length} {resultItems.length === 1 ? 'modelo' : 'modelos'} para
+              que el equipo la revise. Envíala por WhatsApp para que la reciba y te confirme el precio final.
             </p>
 
             <div className="client-estimate-box">
               <span className="client-estimate-label">Precio base estimado</span>
               <strong>{formatMoney(result.estimated_total, result.currency)}</strong>
-              {result.quantity > 1 ? (
-                <small>
-                  {formatMoney(result.estimated_unit_price, result.currency)} por unidad · {result.quantity} unidades
-                </small>
-              ) : null}
+              <small>
+                {resultItems.length} {resultItems.length === 1 ? 'modelo' : 'modelos'} · {totalUnits}{' '}
+                {totalUnits === 1 ? 'unidad' : 'unidades'}
+              </small>
               {showVes ? (
                 <span className="client-estimate-ves">
-                  Aprox. {formatVes(result.estimated_total_ves, config?.vesLabel || 'Bs.')} a tasa {Number(result.ves_rate).toFixed(2)}
+                  Aprox. {formatVes(result.estimated_total_ves, config?.vesLabel || 'Bs.')} a tasa{' '}
+                  {Number(result.ves_rate).toFixed(2)}
                 </span>
               ) : null}
             </div>
@@ -318,30 +649,44 @@ export default function ClientPortalPage() {
               <p>{result.disclaimer || config?.disclaimer}</p>
             </div>
 
-            <dl className="client-summary-list">
-              <div>
-                <dt>Modelo</dt>
-                <dd>{result.model_title || 'Modelo sin título'}</dd>
-              </div>
-              <div>
-                <dt>Material</dt>
-                <dd>
-                  <span className="client-color-dot" style={{ background: result.material_color || '#AAFF01' }} />
-                  {materialLabel(result.material_name, result.material_type)}
-                </dd>
-              </div>
-              <div>
-                <dt>Cantidad</dt>
-                <dd>{result.quantity}</dd>
-              </div>
-              <div>
-                <dt>Referencia</dt>
-                <dd><strong>{result.reference}</strong></dd>
-              </div>
-            </dl>
+            <div className="client-result-models">
+              {resultItems.map((item, index) => (
+                <article className="client-result-model" key={`${result.reference}-${index}`}>
+                  <div className="client-result-model-head">
+                    <div>
+                      <h3>{item.model_title || 'Modelo sin título'}</h3>
+                      <small>
+                        {item.quantity} {Number(item.quantity) === 1 ? 'unidad' : 'unidades'}
+                        {item.profile_name ? ` · ${item.profile_name}` : ''}
+                      </small>
+                    </div>
+                    <strong>{formatMoney(item.estimated_total, result.currency)}</strong>
+                  </div>
+                  <div className="client-result-model-lines">
+                    {(item.lines || []).map((line, lineIndex) => (
+                      <span className="client-result-model-line" key={`${result.reference}-${index}-${lineIndex}`}>
+                        <span
+                          className="client-color-dot"
+                          style={{ background: line.material_color || '#10B981' }}
+                        />
+                        {messageMaterialLabel(line.material_name, line.material_type)}
+                        <small>
+                          {colorName(line.material_color)} · {Number(line.grams || 0).toFixed(1)} g/u
+                        </small>
+                      </span>
+                    ))}
+                  </div>
+                </article>
+              ))}
+            </div>
 
             <div className="client-result-actions">
-              <a className="btn btn-primary btn-lg btn-full" href={waHref} target="_blank" rel="noopener noreferrer">
+              <a
+                className="btn btn-primary btn-lg btn-full"
+                href={waHref}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
                 <MessageCircle size={19} aria-hidden="true" />
                 <span>Enviar mi solicitud por WhatsApp</span>
               </a>
@@ -358,7 +703,7 @@ export default function ClientPortalPage() {
               Guarda tu enlace de seguimiento. Es privado y te permite consultar el estado sin crear una cuenta.
             </p>
             <button type="button" className="client-text-button" onClick={startAnother}>
-              Cotizar otro modelo <ArrowRight size={15} aria-hidden="true" />
+              Cotizar otros modelos <ArrowRight size={15} aria-hidden="true" />
             </button>
           </section>
 
@@ -379,8 +724,8 @@ export default function ClientPortalPage() {
                 <li>
                   <span>2</span>
                   <div>
-                    <strong>Revisamos tu modelo</strong>
-                    <small>Comprobamos el material, el tiempo y el resultado real de impresión.</small>
+                    <strong>Revisamos cada modelo</strong>
+                    <small>Comprobamos materiales, colores, tiempo y resultado real de impresión.</small>
                   </div>
                 </li>
                 <li>
@@ -392,12 +737,9 @@ export default function ClientPortalPage() {
                 </li>
               </ol>
             </div>
-            {result.material_color ? (
-              <div className="client-color-note">
-                <span className="client-color-dot" style={{ background: result.material_color }} />
-                <p>Color elegido para tu impresión. El tono puede variar ligeramente según el lote del filamento.</p>
-              </div>
-            ) : null}
+            <div className="client-color-note">
+              <p>Los tonos de los filamentos pueden variar ligeramente según el lote de producción.</p>
+            </div>
           </aside>
         </div>
       </ClientShell>
@@ -405,296 +747,383 @@ export default function ClientPortalPage() {
   }
 
   return (
-    <ClientShell config={config}>
-      <section className="client-hero">
-        <span className="client-eyebrow">
-          <Sparkles size={15} aria-hidden="true" /> Impresión 3D a medida
-        </span>
-        <h1>Tu idea impresa en 3D, con un precio claro desde el inicio.</h1>
-        <p>
-          Pega el enlace de un modelo de MakerWorld o Printables, elige el material y la cantidad. Te damos un
-          estimado al instante para que puedas decidir.
-        </p>
-      </section>
+    <ClientShell config={config} compact>
+      <div className="client-wizard">
+        <header className="client-wizard-head">
+          <span className="client-eyebrow">
+            <Sparkles size={15} aria-hidden="true" /> Cotizador paso a paso
+          </span>
+          <h1>Cotiza tu impresión 3D</h1>
+          <p>Un paso a la vez. Sin cuentas y sin pagos en línea.</p>
+        </header>
 
-      <div className="client-layout">
-        <section className="client-form-card" aria-labelledby="client-form-title">
-          <div className="client-card-head">
-            <div>
-              <span className="client-step-kicker">Cotizador</span>
-              <h2 id="client-form-title">Cuéntanos qué quieres imprimir</h2>
-            </div>
-            <span className="client-badge-soft">
-              <ShieldCheck size={15} aria-hidden="true" /> Sin cuenta
-            </span>
-          </div>
+        <WizardProgress step={step} />
 
-          <form onSubmit={handleCalculate} className="client-form">
-            <fieldset className="client-fieldset">
-              <legend>
-                <span>1</span> Tus datos
-              </legend>
-              <div className="client-form-grid">
-                <label className="field" htmlFor="client-name">
-                  <span className="field-label">Nombre</span>
-                  <input
-                    id="client-name"
-                    className="input"
-                    type="text"
-                    autoComplete="name"
-                    placeholder="Nombre y apellido"
-                    value={form.name}
-                    onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-                    required
-                    maxLength={120}
-                  />
-                </label>
-                <label className="field" htmlFor="client-phone">
-                  <span className="field-label">WhatsApp</span>
-                  <input
-                    id="client-phone"
-                    className="input"
-                    type="tel"
-                    inputMode="tel"
-                    autoComplete="tel"
-                    placeholder="0412 123 4567"
-                    value={form.phone}
-                    onChange={(e) => setForm((prev) => ({ ...prev, phone: e.target.value }))}
-                    required
-                    maxLength={25}
-                  />
-                </label>
+        <section className={`client-wizard-card client-wizard-step step-${step}`} key={step}>
+          {step === 1 ? (
+            <>
+              <div className="client-step-intro">
+                <span className="client-step-kicker">Paso 1 de 4</span>
+                <h2>Empecemos por tus datos</h2>
+                <p>Solo los usamos para contactarte por WhatsApp sobre esta solicitud.</p>
               </div>
-            </fieldset>
-
-            <fieldset className="client-fieldset">
-              <legend>
-                <span>2</span> El modelo
-              </legend>
-              <label className="field" htmlFor="client-url">
-                <span className="field-label">Enlace de MakerWorld o Printables</span>
-                <div className="client-link-row">
-                  <div className="input-icon-wrap">
-                    <Link2 size={17} aria-hidden="true" />
-                    <input
-                      id="client-url"
-                      className="input has-icon"
-                      type="url"
-                      inputMode="url"
-                      autoComplete="url"
-                      placeholder="https://makerworld.com/en/models/..."
-                      value={form.url}
-                      onChange={(e) => updateLink(e.target.value)}
-                      required
-                    />
-                  </div>
-                  <Button
-                    variant="secondary"
-                    icon={RefreshCw}
-                    onClick={handleAnalyze}
-                    loading={analyzing}
-                    disabled={!form.url.trim()}
-                  >
-                    Analizar modelo
+              <form className="client-form" onSubmit={handleContactSubmit}>
+                <ContactFields contact={contact} onChange={changeContact} autoFocus />
+                <div className="client-cache-note">
+                  <ShieldCheck size={17} aria-hidden="true" />
+                  <p>
+                    {hasStoredContact
+                      ? 'Recordamos tus datos solo en este dispositivo para que no tengas que escribirlos la próxima vez.'
+                      : 'Tus datos se guardarán solo en este dispositivo para tu próxima cotización.'}
+                  </p>
+                  {hasStoredContact ? (
+                    <button type="button" className="client-cache-forget" onClick={forgetContact}>
+                      Olvidar mis datos
+                    </button>
+                  ) : null}
+                </div>
+                <FormError message={error} />
+                <div className="client-wizard-actions client-wizard-actions-end">
+                  <Button type="submit" variant="primary" size="lg" icon={ArrowRight}>
+                    Continuar
                   </Button>
                 </div>
-                <span className="field-hint">
-                  Leemos el título, los gramos y el tiempo de impresión del perfil público. Sube archivos: pídelo por
-                  WhatsApp.
-                </span>
-              </label>
+              </form>
+            </>
+          ) : null}
 
-              {model ? (
-                <div className="client-model-card">
-                  {coverUrl ? (
-                    <div className="client-model-cover">
-                      <img src={coverUrl} alt="" loading="lazy" onError={(e) => { e.currentTarget.parentElement.style.display = 'none'; }} />
-                    </div>
-                  ) : null}
-                  <div className="client-model-body">
-                    <div className="client-model-title-row">
-                      <div>
-                        <span className="client-source-chip">
-                          <CheckCircle2 size={14} aria-hidden="true" />
-                          Modelo detectado
-                        </span>
-                        <h3>{model.title || 'Modelo sin título'}</h3>
-                      </div>
-                    </div>
-                    {model.profiles.length > 1 ? (
-                      <label className="field" htmlFor="client-profile">
-                        <span className="field-label">Perfil de impresión</span>
-                        <select
-                          id="client-profile"
-                          className="select"
-                          value={profileId ?? ''}
-                          onChange={(e) => handleProfileChange(e.target.value)}
-                        >
-                          {model.profiles.map((profile) => (
-                            <option key={profile.id} value={profile.id}>
-                              {profile.title || 'Perfil'} · {Number(profile.grams).toFixed(1)} g · {formatDuration(profile.seconds)}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    ) : null}
-                    <div className="client-model-stats">
-                      <span>
-                        <Weight size={17} aria-hidden="true" />
-                        <small>Material</small>
-                        <strong>{Number(selectedProfile?.grams || 0).toFixed(1)} g</strong>
-                      </span>
-                      <span>
-                        <Clock size={17} aria-hidden="true" />
-                        <small>Tiempo</small>
-                        <strong>{formatDuration(selectedProfile?.seconds || 0)}</strong>
-                      </span>
-                      {selectedProfile?.title ? (
-                        <span className="client-model-profile">
-                          <Package size={17} aria-hidden="true" />
-                          <small>Perfil</small>
-                          <strong>{selectedProfile.title}</strong>
-                        </span>
-                      ) : null}
-                    </div>
-                  </div>
-                </div>
-              ) : null}
-            </fieldset>
+          {step === 2 ? (
+            <>
+              <div className="client-step-intro">
+                <span className="client-step-kicker">Paso 2 de 4</span>
+                <h2>Modelos y cantidad</h2>
+                <p>Agrega uno o varios modelos. Puedes ajustar la cantidad de cada uno.</p>
+              </div>
 
-            <fieldset className="client-fieldset">
-              <legend>
-                <span>3</span> Material y cantidad
-              </legend>
-              {hasMaterials ? (
-                <div className="client-material-block">
-                  <div className="client-material-head">
-                    <span className="field-label">Elige tu filamento</span>
-                    <small>{materials.length} {materials.length === 1 ? 'opción disponible' : 'opciones disponibles'}</small>
+              <form className="client-model-add" onSubmit={handleAddModel}>
+                <label className="field" htmlFor="client-model-url">
+                  <span className="field-label">Enlace de MakerWorld o Printables</span>
+                  <div className="client-link-row">
+                    <div className="input-icon-wrap">
+                      <Link2 size={17} aria-hidden="true" />
+                      <input
+                        id="client-model-url"
+                        className="input has-icon"
+                        type="url"
+                        inputMode="url"
+                        autoComplete="url"
+                        placeholder="https://makerworld.com/en/models/..."
+                        value={linkInput}
+                        onChange={(event) => {
+                          setLinkInput(event.target.value);
+                          setError('');
+                        }}
+                        required
+                        disabled={models.length >= MAX_PORTAL_MODELS}
+                      />
+                    </div>
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      icon={Plus}
+                      loading={analyzing}
+                      disabled={!linkInput.trim() || models.length >= MAX_PORTAL_MODELS}
+                    >
+                      Agregar modelo
+                    </Button>
                   </div>
-                  <div className="client-material-grid" role="radiogroup" aria-label="Material de impresión">
-                    {materials.map((material) => {
-                      const active = selectedMaterial?.id === material.id;
-                      return (
-                        <button
-                          key={material.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={active}
-                          className={`client-material-option ${active ? 'active' : ''}`}
-                          onClick={() => setMaterialId(material.id)}
-                        >
-                          <span className="client-color-swatch" style={{ background: material.color || '#AAFF01' }} />
-                          <span className="client-material-copy">
-                            <strong>{material.name}</strong>
-                            <small>{material.type} · color de impresión</small>
-                          </span>
-                          <span className="client-material-check" aria-hidden="true">
-                            <Check size={14} />
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <span className="field-hint">
+                    Hasta {MAX_PORTAL_MODELS} modelos. Leemos el título, la cantidad de gramos y el tiempo de impresión.
+                    Para archivos propios, escríbenos por WhatsApp.
+                  </span>
+                </label>
+              </form>
+
+              <FormError message={error} />
+
+              {models.length === 0 ? (
+                <div className="client-models-empty">
+                  <Sparkles size={19} aria-hidden="true" />
+                  <p>Aún no has agregado modelos. Pega el primer enlace para empezar.</p>
                 </div>
               ) : (
+                <div className="client-models-list">
+                  <div className="client-models-count">
+                    {models.length} {models.length === 1 ? 'modelo agregado' : 'modelos agregados'}
+                  </div>
+                  {models.map((model, index) => {
+                    const profile = selectedProfile(model);
+                    const totalGrams = modelGramsForUnit(model);
+                    return (
+                      <article className="client-model-entry" key={model.id}>
+                        <div className="client-model-entry-head">
+                          <div>
+                            <span className="client-source-chip">
+                              <CheckCircle2 size={14} aria-hidden="true" /> Modelo {index + 1}
+                            </span>
+                            <h3>{model.title}</h3>
+                          </div>
+                          <IconButton
+                            label={`Quitar ${model.title}`}
+                            variant="danger"
+                            onClick={() => removeModel(model.id)}
+                          >
+                            <Trash2 size={17} />
+                          </IconButton>
+                        </div>
+
+                        <div className="client-model-entry-body">
+                          {model.profiles.length > 1 ? (
+                            <label className="field" htmlFor={`profile-${model.id}`}>
+                              <span className="field-label">Perfil de impresión</span>
+                              <select
+                                id={`profile-${model.id}`}
+                                className="select"
+                                value={model.selectedProfileId ?? ''}
+                                onChange={(event) => handleProfileChange(model.id, event.target.value)}
+                              >
+                                {model.profiles.map((entry) => (
+                                  <option key={entry.id} value={entry.id}>
+                                    {entry.title || 'Perfil'} · {Number(entry.grams).toFixed(1)} g ·{' '}
+                                    {formatDuration(entry.seconds)}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          ) : (
+                            <span className="client-model-entry-profile">{profile?.title || 'Perfil de impresión'}</span>
+                          )}
+                          <div className="client-model-entry-meta">
+                            <span>
+                              <Weight size={15} aria-hidden="true" /> {totalGrams.toFixed(1)} g/u
+                            </span>
+                            <span>
+                              <Clock size={15} aria-hidden="true" /> {formatDuration(profile?.seconds || 0)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="client-model-entry-foot">
+                          <a
+                            className="client-inline-link"
+                            href={safeExternalUrl(model.url)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            Ver modelo <ExternalLink size={13} aria-hidden="true" />
+                          </a>
+                          <div className="client-model-qty">
+                            <span className="field-label">Cantidad</span>
+                            <div className="client-stepper client-stepper-sm" role="group" aria-label={`Cantidad de ${model.title}`}>
+                              <button
+                                type="button"
+                                onClick={() => handleQuantity(model.id, model.quantity - 1)}
+                                disabled={model.quantity <= 1}
+                                aria-label={`Disminuir cantidad de ${model.title}`}
+                              >
+                                <Minus size={17} aria-hidden="true" />
+                              </button>
+                              <output aria-live="polite">{model.quantity}</output>
+                              <button
+                                type="button"
+                                onClick={() => handleQuantity(model.id, model.quantity + 1)}
+                                disabled={model.quantity >= MAX_PORTAL_QUANTITY}
+                                aria-label={`Aumentar cantidad de ${model.title}`}
+                              >
+                                <Plus size={17} aria-hidden="true" />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="client-wizard-actions">
+                <Button type="button" variant="ghost" icon={ArrowLeft} onClick={handleGoBack}>
+                  Atrás
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  icon={ArrowRight}
+                  onClick={continueToMaterials}
+                  disabled={models.length === 0 || analyzing}
+                >
+                  Elegir materiales
+                </Button>
+              </div>
+            </>
+          ) : null}
+
+          {step === 3 ? (
+            <>
+              <div className="client-step-intro">
+                <span className="client-step-kicker">Paso 3 de 4</span>
+                <h2>Materiales y colores</h2>
+                <p>
+                  Elige el filamento de cada color. Si quieres más de un color en un modelo, agrégalo y el reparto de
+                  gramos se ajusta solo.
+                </p>
+              </div>
+
+              {materials.length === 0 ? (
                 <p className="client-inline-warning">
                   No hay materiales habilitados en el portal en este momento. Escríbenos por WhatsApp para cotizar.
                 </p>
+              ) : (
+                <div className="client-material-list">
+                  {models.map((model, index) => {
+                    const profile = selectedProfile(model);
+                    return (
+                      <article className="client-material-entry" key={model.id}>
+                        <div className="client-material-entry-head">
+                          <div>
+                            <span className="client-step-kicker">
+                              Modelo {index + 1} de {models.length}
+                            </span>
+                            <h3>{model.title}</h3>
+                            <p>
+                              {model.quantity} {model.quantity === 1 ? 'unidad' : 'unidades'} ·{' '}
+                              {modelGramsForUnit(model).toFixed(1)} g/u · {formatDuration(profile?.seconds || 0)}
+                            </p>
+                          </div>
+                          <span className="client-material-count">
+                            {model.lines.length} {model.lines.length === 1 ? 'color' : 'colores'}
+                          </span>
+                        </div>
+                        <ModelMaterialLines
+                          model={model}
+                          materials={materials}
+                          onAddColor={() => handleAddColor(model.id)}
+                          onRemoveColor={(lineIndex) => handleRemoveColor(model.id, lineIndex)}
+                          onColorMaterial={(lineIndex, filamentId) => handleColorMaterial(model.id, lineIndex, filamentId)}
+                        />
+                      </article>
+                    );
+                  })}
+                </div>
               )}
 
-              <div className="client-quantity-row">
-                <div>
-                  <span className="field-label">Cantidad</span>
-                  <span className="field-hint">¿Cuántas unidades iguales quieres?</span>
-                </div>
-                <div className="client-stepper" role="group" aria-label="Cantidad de unidades">
-                  <button
-                    type="button"
-                    onClick={() => changeQuantity(-1)}
-                    disabled={quantity <= 1}
-                    aria-label="Disminuir cantidad"
-                  >
-                    <Minus size={19} aria-hidden="true" />
-                  </button>
-                  <output aria-live="polite">{quantity}</output>
-                  <button
-                    type="button"
-                    onClick={() => changeQuantity(1)}
-                    disabled={quantity >= 50}
-                    aria-label="Aumentar cantidad"
-                  >
-                    <Plus size={19} aria-hidden="true" />
-                  </button>
-                </div>
+              <FormError message={error} />
+              <div className="client-wizard-actions">
+                <Button type="button" variant="ghost" icon={ArrowLeft} onClick={handleGoBack}>
+                  Atrás
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  icon={ArrowRight}
+                  onClick={continueToReview}
+                  disabled={materials.length === 0}
+                >
+                  Revisar solicitud
+                </Button>
               </div>
-            </fieldset>
+            </>
+          ) : null}
 
-            {formError ? (
-              <p className="form-error" role="alert">
-                <AlertTriangle size={17} aria-hidden="true" /> <span>{formError}</span>
+          {step === 4 ? (
+            <>
+              <div className="client-step-intro">
+                <span className="client-step-kicker">Paso 4 de 4</span>
+                <h2>Revisa tu solicitud</h2>
+                <p>Comprueba los modelos, cantidades y colores. El precio se calcula en el servidor del taller.</p>
+              </div>
+
+              <div className="client-review-contact">
+                <div>
+                  <span className="client-review-label">Tus datos</span>
+                  <strong>{contact.name}</strong>
+                  <small>{contact.phone}</small>
+                </div>
+                <button
+                  type="button"
+                  className="mini-link-btn"
+                  onClick={() => {
+                    setContactReturnStep(4);
+                    setStep(1);
+                  }}
+                >
+                  Editar
+                </button>
+              </div>
+
+              <div className="client-review-models">
+                {models.map((model, index) => (
+                  <article className="client-review-model" key={model.id}>
+                    <div className="client-review-model-head">
+                      <div>
+                        <span className="client-review-label">Modelo {index + 1}</span>
+                        <h3>{model.title}</h3>
+                      </div>
+                      <span className="client-review-qty">×{model.quantity}</span>
+                    </div>
+                    <div className="client-review-colors">
+                      {model.lines.map((line) => {
+                        const material = materialForLine(materials, line) || materials[0];
+                        return (
+                          <span key={line.id}>
+                            <span
+                              className="client-color-dot"
+                              style={{ background: material?.color || '#10B981' }}
+                            />
+                            <span>
+                              {material ? materialName(material) : 'Material'}
+                              <small>
+                                {material ? colorName(material.color) : 'Color'} · {Number(line.grams || 0).toFixed(1)} g/u
+                              </small>
+                            </span>
+                          </span>
+                        );
+                      })}
+                    </div>
+                    <div className="client-review-meta">
+                      {formatDuration(selectedProfile(model)?.seconds || 0)} ·{' '}
+                      {linesGramsTotal(model.lines).toFixed(1)} g/u
+                    </div>
+                  </article>
+                ))}
+              </div>
+
+              <FormError message={error} />
+              <p className="client-review-note">
+                Al calcular el estimado se crea una solicitud pendiente de revisión. No pagas nada en línea y el precio
+                final se acuerda con el responsable de ventas.
               </p>
-            ) : null}
-
-            <button type="submit" className="btn btn-primary btn-lg btn-full client-submit" disabled={submitting || !model || !hasMaterials}>
-              {submitting ? <RefreshCw size={19} className="spin" aria-hidden="true" /> : <Sparkles size={19} aria-hidden="true" />}
-              <span>{submitting ? 'Calculando tu estimado…' : 'Ver mi precio estimado'}</span>
-            </button>
-            <p className="client-fineprint">
-              Al continuar se crea una solicitud pendiente de revisión. No pagas nada en línea y el precio final se
-              acuerda con el responsable de ventas.
-            </p>
-          </form>
+              <div className="client-wizard-actions">
+                <Button type="button" variant="ghost" icon={ArrowLeft} onClick={handleGoBack} disabled={submitting}>
+                  Atrás
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="lg"
+                  icon={Sparkles}
+                  loading={submitting}
+                  onClick={handleSubmit}
+                >
+                  {submitting ? 'Calculando tu estimado…' : 'Calcular mi precio estimado'}
+                </Button>
+              </div>
+            </>
+          ) : null}
         </section>
 
-        <aside className="client-side">
-          <div className="client-how-card">
-            <span className="client-eyebrow">Así de fácil</span>
-            <h2>De la idea a la impresión, sin vueltas.</h2>
-            <ol className="client-steps">
-              <li>
-                <span>1</span>
-                <div>
-                  <strong>Comparte el modelo</strong>
-                  <small>Un enlace público de MakerWorld o Printables.</small>
-                </div>
-              </li>
-              <li>
-                <span>2</span>
-                <div>
-                  <strong>Elige tu material</strong>
-                  <small>Tipo, color y cantidad. Nosotros nos encargamos del resto.</small>
-                </div>
-              </li>
-              <li>
-                <span>3</span>
-                <div>
-                  <strong>Recibe un estimado</strong>
-                  <small>Lo revisamos contigo por WhatsApp y acordamos el precio final.</small>
-                </div>
-              </li>
-            </ol>
-          </div>
-          <div className="client-help-card">
-            <span className="client-help-icon">
-              <MessageCircle size={20} aria-hidden="true" />
-            </span>
-            <h3>¿Tienes dudas o un archivo propio?</h3>
-            <p>Escríbenos directamente y te ayudamos a cotizar tu pieza.</p>
+        {config?.business?.whatsapp ? (
+          <p className="client-wizard-help">
+            ¿Tienes un archivo propio o dudas?{' '}
             <a
-              className="btn btn-secondary btn-sm"
-              href={`https://wa.me/${whatsappPhone(config?.business?.whatsapp)}`}
+              href={`https://wa.me/${whatsappPhone(config.business.whatsapp)}`}
               target="_blank"
               rel="noopener noreferrer"
             >
-              <MessageCircle size={16} aria-hidden="true" /> Escribir por WhatsApp
+              Escríbenos por WhatsApp
             </a>
-          </div>
-          <p className="client-muted-note">
-            El estimado público se calcula con la configuración vigente del taller. Los precios pueden cambiar tras
-            revisar el modelo.
           </p>
-        </aside>
+        ) : null}
       </div>
     </ClientShell>
   );
