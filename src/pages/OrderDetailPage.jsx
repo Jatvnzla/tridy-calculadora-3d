@@ -8,6 +8,7 @@ import {
   Clock,
   Copy,
   ExternalLink,
+  Lock,
   MessageCircle,
   Pencil,
   Phone,
@@ -37,6 +38,7 @@ import {
   getItemUnitPrice,
 } from '../js/orderMath.js';
 import { buildOrderQuote, formatOrderNumber } from '../js/quote.js';
+import { getQuoteRate } from '../js/currency.js';
 import { formatDateTime, formatDueDate } from '../lib/format.js';
 import { copyToClipboard, openWhatsapp, safeExternalUrl, whatsappPhone } from '../lib/browser.js';
 
@@ -54,6 +56,13 @@ function draftFromOrder(order) {
       dueDate: '',
       discountPct: 0,
       deliveredAt: null,
+      currency: 'EUR',
+      rateSource: 'eur_bcv',
+      initialRate: 0,
+      lockedRate: null,
+      lockedRateSource: null,
+      lockedRateAt: null,
+      lockedTotalVes: null,
       createdAt: '',
       orderNumber: null,
     };
@@ -70,6 +79,13 @@ function draftFromOrder(order) {
     dueDate: order.dueDate || '',
     discountPct: Number(order.discountPct) || 0,
     deliveredAt: order.deliveredAt || null,
+    currency: order.currency || 'EUR',
+    rateSource: order.rateSource || 'eur_bcv',
+    initialRate: Number(order.initialRate) || 0,
+    lockedRate: order.lockedRate ?? null,
+    lockedRateSource: order.lockedRateSource || null,
+    lockedRateAt: order.lockedRateAt || null,
+    lockedTotalVes: order.lockedTotalVes ?? null,
     createdAt: order.createdAt || '',
     orderNumber: order.orderNumber ?? null,
   };
@@ -159,8 +175,9 @@ function StatusControl({ values, onChange, busy = false }) {
   );
 }
 
-export function ItemCard({ item, index, editing, expanded, onToggleExpand, onEdit, onDuplicate, onRemove }) {
+export function ItemCard({ item, index, editing, expanded, onToggleExpand, onEdit, onDuplicate, onRemove, currency = 'EUR' }) {
   const summary = item.summary || {};
+  const money = (value) => formatMoney(value, currency);
   const qty = Math.max(1, Number(item.quantity) || 1);
   const unit = getItemUnitPrice(item);
   const designUrl = safeExternalUrl(item.config?.sourceUrl);
@@ -194,8 +211,8 @@ export function ItemCard({ item, index, editing, expanded, onToggleExpand, onEdi
           </div>
         </div>
         <div className="order-item-price">
-          <strong>{formatMoney(unit * qty)}</strong>
-          {qty > 1 ? <small>{formatMoney(unit)} c/u</small> : null}
+          <strong>{money(unit * qty)}</strong>
+          {qty > 1 ? <small>{money(unit)} c/u</small> : null}
         </div>
       </div>
       {item.config?.extrasNote ? <p className="order-item-note">Incluye: {item.config.extrasNote}</p> : null}
@@ -241,27 +258,27 @@ export function ItemCard({ item, index, editing, expanded, onToggleExpand, onEdi
         <div className="item-breakdown">
           <div className="breakdown-grid">
             <span>
-              Material <strong>{formatMoney(summary.materialCost || 0)}</strong>
+              Material <strong>{money(summary.materialCost || 0)}</strong>
             </span>
             <span>
-              Máquina y luz <strong>{formatMoney(summary.machineCost || 0)}</strong>
+              Máquina y luz <strong>{money(summary.machineCost || 0)}</strong>
             </span>
             <span>
-              Mano de obra <strong>{formatMoney(summary.laborCost || 0)}</strong>
+              Mano de obra <strong>{money(summary.laborCost || 0)}</strong>
             </span>
             <span>
-              Extras <strong>{formatMoney(summary.extrasCost || 0)}</strong>
+              Extras <strong>{money(summary.extrasCost || 0)}</strong>
             </span>
             <span>
-              Riesgo ({Number(summary.failurePct || 0)}%) <strong>{formatMoney(summary.riskCost || 0)}</strong>
+              Riesgo ({Number(summary.failurePct || 0)}%) <strong>{money(summary.riskCost || 0)}</strong>
             </span>
             <span>
-              Costo / u. <strong>{formatMoney(summary.unitBaseCost || 0)}</strong>
+              Costo / u. <strong>{money(summary.unitBaseCost || 0)}</strong>
             </span>
           </div>
           <div className="breakdown-profit">
             <span>
-              Ganancia / u. <strong>{formatMoney(summary.unitProfit || 0)}</strong>
+              Ganancia / u. <strong>{money(summary.unitProfit || 0)}</strong>
             </span>
             <span>
               Margen <strong>{Number(summary.effectiveMarginPct || 0).toFixed(1)}%</strong>
@@ -284,7 +301,7 @@ export function ItemCard({ item, index, editing, expanded, onToggleExpand, onEdi
 }
 
 export default function OrderDetailPage({ orderId, onNavigate, registerNavGuard }) {
-  const { orders, brand, createOrUpdateQuote, quickUpdateQuote, removeQuote, pushToast } = useApp();
+  const { orders, brand, liveRates, createOrUpdateQuote, quickUpdateQuote, removeQuote, pushToast } = useApp();
   const isNew = orderId === 'nuevo';
   const existing = isNew ? null : orders.find((order) => order.id === orderId) || null;
   const [draft, setDraft] = useState(() => draftFromOrder(existing));
@@ -299,6 +316,7 @@ export default function OrderDetailPage({ orderId, onNavigate, registerNavGuard 
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [pendingNav, setPendingNav] = useState(null);
+  const [pendingUnlock, setPendingUnlock] = useState(null);
   const bypassGuardRef = useRef(false);
 
   // Reinicia al cambiar de pedido.
@@ -353,7 +371,10 @@ export default function OrderDetailPage({ orderId, onNavigate, registerNavGuard 
   }, [isNew, existing]);
 
   const totals = useMemo(() => computeOrderTotals(items, draft.discountPct), [items, draft.discountPct]);
-  const quoteText = useMemo(() => buildOrderQuote(draft, items, brand), [draft, items, brand]);
+  const rateInfo = useMemo(() => getQuoteRate(draft, brand, liveRates), [draft, brand, liveRates]);
+  const currency = draft.currency || brand.workingCurrency || 'EUR';
+  const money = (value) => formatMoney(value, currency);
+  const quoteText = useMemo(() => buildOrderQuote(draft, items, brand, rateInfo), [draft, items, brand, rateInfo]);
   const overdue = isOrderOverdue(draft);
   const phoneDigits = whatsappPhone(draft.clientPhone);
   const targetPhone = phoneDigits || whatsappPhone(brand.whatsapp);
@@ -365,22 +386,75 @@ export default function OrderDetailPage({ orderId, onNavigate, registerNavGuard 
     setFormError('');
   }
 
-  function handleStatusChange(patch) {
-    if (editing) {
-      setDraft((prev) => ({ ...prev, ...patch }));
-      setDirty(true);
-      return;
-    }
+  function submitQuickUpdate(patch, successMessage = '') {
     if (!existing || quickBusy) return;
     setQuickBusy(true);
     setDraft((prev) => ({ ...prev, ...patch }));
     quickUpdateQuote(orderId, patch)
-      .then(() => pushToast(patch.productionStatus === 'entregado' ? 'Pedido marcado como entregado' : 'Pedido actualizado'))
+      .then(() =>
+        pushToast(
+          successMessage ||
+            (patch.productionStatus === 'entregado' ? 'Pedido marcado como entregado' : 'Pedido actualizado')
+        )
+      )
       .catch((err) => {
         setDraft(draftFromOrder(existing));
         pushToast(err?.message || 'No se pudo actualizar el pedido', 'error');
       })
       .finally(() => setQuickBusy(false));
+  }
+
+  function lockFieldsFor(base, totalNow) {
+    const info = getQuoteRate(base, brand, liveRates);
+    return {
+      lockedRate: info.rate,
+      lockedRateSource: info.source,
+      lockedRateAt: new Date().toISOString(),
+      lockedTotalVes: Math.round(totalNow * info.rate * 100) / 100,
+    };
+  }
+
+  function handleStatusChange(patch) {
+    const payingNow = patch.paymentStatus && ['abonado', 'pagado'].includes(patch.paymentStatus);
+    const unlocking =
+      patch.paymentStatus === 'por_cobrar' &&
+      Number(draft.lockedRate) > 0 &&
+      ['abonado', 'pagado'].includes(draft.paymentStatus);
+    if (editing) {
+      if (unlocking) {
+        setPendingUnlock({ ...patch, __editing: true });
+        return;
+      }
+      let local = { ...patch };
+      if (payingNow && !(Number(draft.lockedRate) > 0)) local = { ...local, ...lockFieldsFor(draft, totals.total) };
+      setDraft((prev) => ({ ...prev, ...local }));
+      setDirty(true);
+      return;
+    }
+    if (!existing || quickBusy) return;
+    if (unlocking) {
+      setPendingUnlock(patch);
+      return;
+    }
+    let outgoing = { ...patch };
+    if (payingNow && !(Number(existing.lockedRate) > 0)) outgoing = { ...outgoing, ...lockFieldsFor(existing, totals.total) };
+    let message = '';
+    if (patch.paymentStatus === 'abonado') message = 'Pago abonado: tasa de cambio congelada';
+    if (patch.paymentStatus === 'pagado') message = 'Pedido pagado: tasa de cambio congelada';
+    submitQuickUpdate(outgoing, message);
+  }
+
+  function confirmUnlock() {
+    if (!pendingUnlock) return;
+    const { __editing, ...patch } = pendingUnlock;
+    setPendingUnlock(null);
+    const clear = { lockedRate: null, lockedRateSource: null, lockedRateAt: null, lockedTotalVes: null };
+    if (__editing) {
+      setDraft((prev) => ({ ...prev, ...patch, ...clear }));
+      setDirty(true);
+      return;
+    }
+    submitQuickUpdate({ ...patch, ...clear }, 'Tasa descongelada: el pedido vuelve a usar la tasa vigente');
   }
 
   function handleItemSave(record) {
@@ -451,6 +525,9 @@ export default function OrderDetailPage({ orderId, onNavigate, registerNavGuard 
         discountPct: Math.min(90, Math.max(0, Number(draft.discountPct) || 0)),
         id: draft.id || crypto.randomUUID(),
       };
+      if (Number(payload.lockedRate) > 0 && ['abonado', 'pagado'].includes(payload.paymentStatus)) {
+        payload.lockedTotalVes = Math.round(totals.total * Number(payload.lockedRate) * 100) / 100;
+      }
       const saved = await createOrUpdateQuote(payload, items, { isNew });
       setDraft((prev) => ({ ...prev, ...saved, orderNumber: saved.orderNumber, createdAt: saved.createdAt }));
       setDirty(false);
@@ -733,6 +810,7 @@ export default function OrderDetailPage({ orderId, onNavigate, registerNavGuard 
                     onEdit={() => setItemEditor({ open: true, item })}
                     onDuplicate={() => duplicateItem(item)}
                     onRemove={() => removeItem(item.id)}
+                    currency={currency}
                   />
                 ))}
               </div>
@@ -764,25 +842,34 @@ export default function OrderDetailPage({ orderId, onNavigate, registerNavGuard 
             <div className="summary-lines">
               <div>
                 <span>Subtotal</span>
-                <strong>{formatMoney(totals.subtotal)}</strong>
+                <strong>{money(totals.subtotal)}</strong>
               </div>
               {totals.discountAmount > 0 ? (
                 <div className="discount-line">
                   <span>Descuento ({totals.discountPct}%)</span>
-                  <strong>-{formatMoney(totals.discountAmount)}</strong>
+                  <strong>-{money(totals.discountAmount)}</strong>
                 </div>
               ) : null}
               <div className="summary-total-line">
                 <span>Total del pedido</span>
-                <strong>{formatMoney(totals.total)}</strong>
+                <strong>{money(totals.total)}</strong>
               </div>
-              {brand.showVes && Number(brand.vesRate) > 0 ? (
+              {brand.showVes && rateInfo.rate > 0 ? (
                 <div className="summary-ves-line">
-                  <span>En {brand.vesLabel || 'Bs.'}</span>
-                  <strong>{formatVes(totals.total * Number(brand.vesRate), brand.vesLabel)}</strong>
+                  <span>En {brand.vesLabel || 'Bs.'} {rateInfo.locked ? '· tasa congelada' : ''}</span>
+                  <strong>{formatVes(totals.total * rateInfo.rate, brand.vesLabel)}</strong>
                 </div>
               ) : null}
             </div>
+            {rateInfo.locked ? (
+              <div className="rate-lock-badge">
+                <Lock size={15} aria-hidden="true" />
+                <span>
+                  Tasa congelada: 1 {currency} = Bs. {Number(rateInfo.rate).toFixed(2)}
+                  {draft.lockedRateAt ? ` · ${formatDateTime(draft.lockedRateAt)}` : ''}
+                </span>
+              </div>
+            ) : null}
             <div className="internal-box">
               <div className="internal-box-head">
                 <span>Resumen interno</span>
@@ -791,11 +878,11 @@ export default function OrderDetailPage({ orderId, onNavigate, registerNavGuard 
               <div className="internal-grid">
                 <div>
                   <small>Costo estimado</small>
-                  <strong>{formatMoney(totals.totalCost)}</strong>
+                  <strong>{money(totals.totalCost)}</strong>
                 </div>
                 <div>
                   <small>Ganancia estimada</small>
-                  <strong className={totals.profit >= 0 ? 'green-text' : 'red-text'}>{formatMoney(totals.profit)}</strong>
+                  <strong className={totals.profit >= 0 ? 'green-text' : 'red-text'}>{money(totals.profit)}</strong>
                 </div>
                 <div>
                   <small>Margen</small>
@@ -853,7 +940,7 @@ export default function OrderDetailPage({ orderId, onNavigate, registerNavGuard 
         <div className="save-bar">
           <div className="save-bar-copy">
             <small>{isNew ? 'Nuevo pedido' : 'Editando pedido'}</small>
-            <strong>{formatMoney(totals.total)} · {items.length} {items.length === 1 ? 'producto' : 'productos'}</strong>
+            <strong>{money(totals.total)} · {items.length} {items.length === 1 ? 'producto' : 'productos'}</strong>
           </div>
           <div className="save-bar-actions">
             <Button
@@ -899,6 +986,17 @@ export default function OrderDetailPage({ orderId, onNavigate, registerNavGuard 
           setDirty(false);
           navigateAllowing(target);
         }}
+      />
+
+      <ConfirmDialog
+        open={pendingUnlock !== null}
+        title="¿Descongelar la tasa de cambio?"
+        message="Este pedido ya tiene una tasa congelada por estar abonado o pagado. Si lo devuelves a Por cobrar se perderá esa tasa y volverá a usar la tasa vigente. ¿Deseas continuar?"
+        confirmLabel="Descongelar y volver a Por cobrar"
+        cancelLabel="Cancelar"
+        tone="danger"
+        onCancel={() => setPendingUnlock(null)}
+        onConfirm={confirmUnlock}
       />
 
       <ConfirmDialog

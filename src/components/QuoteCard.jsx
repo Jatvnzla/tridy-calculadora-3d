@@ -1,5 +1,6 @@
 import { useApp } from '../context/AppProvider.jsx';
 import { formatMoney, formatVes } from '../js/calculator.js';
+import { getQuoteRate } from '../js/currency.js';
 import { getQuoteStatus } from '../js/constants.js';
 import { computeOrderTotals } from '../js/orderMath.js';
 import { formatOrderNumber } from '../js/quote.js';
@@ -8,12 +9,14 @@ import { Badge } from './ui.jsx';
 import { itemsSummary } from './OrderCard.jsx';
 
 export default function QuoteCard({ quote, onClick }) {
-  const { brand } = useApp();
+  const { brand, liveRates } = useApp();
   const status = getQuoteStatus(quote.quoteStatus);
   const totals = computeOrderTotals(quote.items, quote.discountPct);
+  const currency = quote.currency || brand.workingCurrency || 'EUR';
+  const rateInfo = getQuoteRate(quote, brand, liveRates);
   const ves =
-    brand.showVes && Number(brand.vesRate) > 0
-      ? formatVes(totals.total * Number(brand.vesRate), brand.vesLabel)
+    brand.showVes && rateInfo.rate > 0
+      ? formatVes(totals.total * rateInfo.rate, brand.vesLabel)
       : '';
 
   return (
@@ -31,7 +34,7 @@ export default function QuoteCard({ quote, onClick }) {
       <p className="order-items-line">{itemsSummary(quote.items)}</p>
       <div className="order-card-foot">
         <div className="order-price">
-          <strong>{formatMoney(totals.total)}</strong>
+          <strong>{formatMoney(totals.total, currency)}</strong>
           {ves ? <small>{ves}</small> : null}
         </div>
         <span className="order-units">

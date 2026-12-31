@@ -35,6 +35,7 @@ export default function CatalogPage() {
     pushToast,
   } = useApp();
   const [tab, setTab] = useState('filamentos');
+  const money = (value) => formatMoney(value, brand.workingCurrency || 'EUR');
   const [filamentModal, setFilamentModal] = useState({ open: false, form: EMPTY_FILAMENT });
   const [printerModal, setPrinterModal] = useState({ open: false, form: EMPTY_PRINTER });
   const [saving, setSaving] = useState(false);
@@ -208,7 +209,7 @@ export default function CatalogPage() {
                 <div className="catalog-price-row">
                   <div>
                     <small>Precio</small>
-                    <strong>{formatMoney(sp.pricePerKg)}<span>/kg</span></strong>
+                    <strong>{money(sp.pricePerKg)}<span>/kg</span></strong>
                   </div>
                   <div>
                     <small>Costo por gramo</small>
@@ -253,21 +254,21 @@ export default function CatalogPage() {
                 </div>
                 <div className="printer-rate-hero">
                   <small>Costo de operación</small>
-                  <strong>{formatMoney(rates.totalPerHr)}<span>/h</span></strong>
+                  <strong>{money(rates.totalPerHr)}<span>/h</span></strong>
                 </div>
                 <div className="printer-rate-breakdown">
                   <span>
-                    <TrendingUp size={14} aria-hidden="true" /> Desgaste <strong>{formatMoney(rates.depreciationPerHr)}/h</strong>
+                    <TrendingUp size={14} aria-hidden="true" /> Desgaste <strong>{money(rates.depreciationPerHr)}/h</strong>
                   </span>
                   <span>
-                    <Clock size={14} aria-hidden="true" /> Luz <strong>{formatMoney(rates.electricityPerHr)}/h</strong>
+                    <Clock size={14} aria-hidden="true" /> Luz <strong>{money(rates.electricityPerHr)}/h</strong>
                   </span>
                   <span>
-                    <ShoppingBag size={14} aria-hidden="true" /> Mant. <strong>{formatMoney(rates.maintenancePerHr)}/h</strong>
+                    <ShoppingBag size={14} aria-hidden="true" /> Mant. <strong>{money(rates.maintenancePerHr)}/h</strong>
                   </span>
                 </div>
                 <div className="printer-meta">
-                  <span>Equipo {formatMoney(p.price)}</span>
+                  <span>Equipo {money(p.price)}</span>
                   <span>Vida útil {Number(p.lifeHours).toLocaleString('es-VE')} h</span>
                 </div>
               </article>
@@ -351,7 +352,7 @@ export default function CatalogPage() {
                 onChange={(e) => setFilamentModal((prev) => ({ ...prev, form: { ...prev.form, pricePerKg: e.target.value } }))}
               />
             </span>
-            <span className="field-hint">Equivale a {formatMoney(filamentSpoolPrice)} por bobina de {num(filamentForm.spoolGrams, 1000)} g.</span>
+            <span className="field-hint">Equivale a {money(filamentSpoolPrice)} por bobina de {num(filamentForm.spoolGrams, 1000)} g.</span>
           </label>
           <label className="field">
             <span className="field-label">Peso de la bobina</span>
@@ -469,11 +470,11 @@ export default function CatalogPage() {
           </label>
           <div className="form-preview-box form-span-2">
             <small>Vista previa del costo por hora</small>
-            <strong>{formatMoney(printerPreviewRates.totalPerHr)}/h</strong>
+            <strong>{money(printerPreviewRates.totalPerHr)}/h</strong>
             <span>
-              Luz {formatMoney(printerPreviewRates.electricityPerHr)} · Desgaste{' '}
-              {formatMoney(printerPreviewRates.depreciationPerHr)} · Mantenimiento{' '}
-              {formatMoney(printerPreviewRates.maintenancePerHr)}
+              Luz {money(printerPreviewRates.electricityPerHr)} · Desgaste{' '}
+              {money(printerPreviewRates.depreciationPerHr)} · Mantenimiento{' '}
+              {money(printerPreviewRates.maintenancePerHr)}
             </span>
           </div>
         </form>

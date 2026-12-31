@@ -1,3 +1,5 @@
+import { getCurrencyMeta } from './currency.js';
+
 function num(v, fallback = 0) {
   const n = parseFloat(v);
   return Number.isFinite(n) ? n : fallback;
@@ -220,10 +222,11 @@ export function calculateSavedQuote(quote, printers, brand) {
   };
 }
 
-export function formatMoney(amount) {
+export function formatMoney(amount, currency = 'EUR') {
   const n = Number.isFinite(amount) ? amount : 0;
   const sign = n < 0 ? '-' : '';
-  return `${sign}€${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const symbol = getCurrencyMeta(currency).symbol;
+  return `${sign}${symbol}${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 export function formatVes(amount, label = 'Bs.') {

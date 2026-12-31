@@ -20,6 +20,7 @@ import { formatDuration, formatMoney, formatVes } from '../js/calculator.js';
 import { getQuoteStatus } from '../js/constants.js';
 import { computeOrderTotals } from '../js/orderMath.js';
 import { buildQuoteMessage, formatOrderNumber } from '../js/quote.js';
+import { getQuoteRate } from '../js/currency.js';
 import { formatDateTime } from '../lib/format.js';
 import { copyToClipboard, openWhatsapp, whatsappPhone } from '../lib/browser.js';
 
@@ -31,7 +32,7 @@ const BANNER_ICONS = {
 };
 
 export default function QuoteDetailPage({ quoteId, onNavigate }) {
-  const { quotes, brand, quickUpdateQuote, removeQuote, pushToast } = useApp();
+  const { quotes, brand, liveRates, quickUpdateQuote, removeQuote, pushToast } = useApp();
   const quote = quotes.find((q) => q.id === quoteId) || null;
   const [busy, setBusy] = useState('');
   const [expandedId, setExpandedId] = useState(null);
@@ -42,9 +43,12 @@ export default function QuoteDetailPage({ quoteId, onNavigate }) {
     () => computeOrderTotals(quote?.items || [], quote?.discountPct || 0),
     [quote?.items, quote?.discountPct]
   );
+  const rateInfo = useMemo(() => getQuoteRate(quote, brand, liveRates), [quote, brand, liveRates]);
+  const currency = quote?.currency || brand?.workingCurrency || 'EUR';
+  const money = (value) => formatMoney(value, currency);
   const quoteText = useMemo(
-    () => (quote ? buildQuoteMessage(quote, quote.items, brand) : ''),
-    [quote, brand]
+    () => (quote ? buildQuoteMessage(quote, quote.items, brand, rateInfo) : ''),
+    [quote, brand, rateInfo]
   );
 
   if (!quote) {
@@ -229,6 +233,7 @@ export default function QuoteDetailPage({ quoteId, onNavigate }) {
                     editing={false}
                     expanded={expandedId === item.id}
                     onToggleExpand={() => setExpandedId((prev) => (prev === item.id ? null : item.id))}
+                    currency={currency}
                   />
                 ))}
               </div>
@@ -247,22 +252,22 @@ export default function QuoteDetailPage({ quoteId, onNavigate }) {
             <div className="summary-lines">
               <div>
                 <span>Subtotal</span>
-                <strong>{formatMoney(totals.subtotal)}</strong>
+                <strong>{money(totals.subtotal)}</strong>
               </div>
               {totals.discountAmount > 0 ? (
                 <div className="discount-line">
                   <span>Descuento ({totals.discountPct}%)</span>
-                  <strong>-{formatMoney(totals.discountAmount)}</strong>
+                  <strong>-{money(totals.discountAmount)}</strong>
                 </div>
               ) : null}
               <div className="summary-total-line">
                 <span>Total cotizado</span>
-                <strong>{formatMoney(totals.total)}</strong>
+                <strong>{money(totals.total)}</strong>
               </div>
-              {brand.showVes && Number(brand.vesRate) > 0 ? (
+              {brand.showVes && rateInfo.rate > 0 ? (
                 <div className="summary-ves-line">
                   <span>En {brand.vesLabel || 'Bs.'}</span>
-                  <strong>{formatVes(totals.total * Number(brand.vesRate), brand.vesLabel)}</strong>
+                  <strong>{formatVes(totals.total * rateInfo.rate, brand.vesLabel)}</strong>
                 </div>
               ) : null}
             </div>
@@ -274,11 +279,11 @@ export default function QuoteDetailPage({ quoteId, onNavigate }) {
               <div className="internal-grid">
                 <div>
                   <small>Costo estimado</small>
-                  <strong>{formatMoney(totals.totalCost)}</strong>
+                  <strong>{money(totals.totalCost)}</strong>
                 </div>
                 <div>
                   <small>Ganancia estimada</small>
-                  <strong className={totals.profit >= 0 ? 'green-text' : 'red-text'}>{formatMoney(totals.profit)}</strong>
+                  <strong className={totals.profit >= 0 ? 'green-text' : 'red-text'}>{money(totals.profit)}</strong>
                 </div>
                 <div>
                   <small>Margen</small>

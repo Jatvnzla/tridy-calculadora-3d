@@ -14,11 +14,13 @@ import {
 import { useApp } from '../context/AppProvider.jsx';
 import { Button, IconButton } from '../components/ui.jsx';
 import { ACCENT_THEMES } from '../js/defaults.js';
+import { RATE_SOURCES, currencyForSource, getCurrencyMeta } from '../js/currency.js';
+import { convertCatalogAmounts } from '../lib/data.js';
 import { formatRateTime } from '../lib/format.js';
 import { resizeImageToDataUrl } from '../lib/images.js';
 import defaultLogoUrl from '../assets/logo.webp';
 
-const SOURCE_LABELS = { manual: 'Manual', bcv: 'BCV Euro', paralelo: 'Euro paralelo' };
+const SOURCE_LABELS = { manual: 'Manual', eur_bcv: 'Euro BCV', usd_bcv: 'Dólar BCV', usd_binance: 'Dólar Binance' };
 
 function num(v, fallback = 0) {
   const n = parseFloat(v);
@@ -32,6 +34,7 @@ export default function SettingsPage() {
     member,
     liveRates,
     refreshRates,
+    refreshWorkspace,
     updateBrand,
     signOut,
     pushToast,
@@ -61,7 +64,11 @@ export default function SettingsPage() {
   }
 
   async function applySourceRate(source, dataOverride = null) {
-    if (source === 'manual') return true;
+    if (source === 'manual') {
+      setForm((prev) => ({ ...prev, vesSource: 'manual' }));
+      setDirty(true);
+      return true;
+    }
     let data = dataOverride;
     if (!data) {
       const known = liveRates[source];
@@ -73,6 +80,7 @@ export default function SettingsPage() {
       setForm((prev) => ({
         ...prev,
         vesSource: source,
+        workingCurrency: currencyForSource(source, prev.workingCurrency || 'EUR'),
         vesRate: Number(entry.rate),
         vesRateUpdatedAt: entry.updatedAt || data.fetchedAt || new Date().toISOString(),
       }));
@@ -83,9 +91,11 @@ export default function SettingsPage() {
   }
 
   async function handleSourceChange(source) {
-    setForm((prev) => ({ ...prev, vesSource: source }));
-    setDirty(true);
-    if (source === 'manual') return;
+    if (source === 'manual') {
+      setForm((prev) => ({ ...prev, vesSource: 'manual' }));
+      setDirty(true);
+      return;
+    }
     const ok = await applySourceRate(source);
     if (!ok) pushToast(`No se pudo obtener la tasa ${SOURCE_LABELS[source] || source}. Revisa tu conexión.`, 'error');
   }
@@ -116,8 +126,9 @@ export default function SettingsPage() {
         }
       }
       const parts = [];
-      if (data.bcv) parts.push(`BCV Euro ${Number(data.bcv.rate).toFixed(2)}`);
-      if (data.paralelo) parts.push(`Euro paralelo ${Number(data.paralelo.rate).toFixed(2)}`);
+      if (data.eur_bcv) parts.push(`Euro BCV ${Number(data.eur_bcv.rate).toFixed(2)}`);
+      if (data.usd_bcv) parts.push(`Dólar BCV ${Number(data.usd_bcv.rate).toFixed(2)}`);
+      if (data.usd_binance) parts.push(`Dólar Binance ${Number(data.usd_binance.rate).toFixed(2)}`);
       pushToast(parts.length ? `Tasas actualizadas: ${parts.join(' · ')}` : 'Tasas actualizadas');
     } finally {
       setRateBusy(false);
@@ -147,14 +158,41 @@ export default function SettingsPage() {
     }
     setSaving(true);
     try {
+      const oldCurrency = brand.workingCurrency || 'EUR';
+      const newCurrency = form.workingCurrency || 'EUR';
+      let nextForm = { ...form };
+      if (oldCurrency !== newCurrency) {
+        const oldRate = Number(brand.vesRate) || 0;
+        const newRate = Math.max(0, num(form.vesRate, 0));
+        if (oldRate <= 0 || newRate <= 0) {
+          throw new Error('No hay tasas válidas para convertir el catálogo a la nueva moneda.');
+        }
+        const factor = oldRate / newRate;
+        const ok = window.confirm(
+          `Vas a cambiar la moneda de trabajo de ${getCurrencyMeta(oldCurrency).name} a ${getCurrencyMeta(newCurrency).name}.\n\n` +
+            `Se convertirán automáticamente los precios de filamentos, impresoras, empaques/post-procesos y valores por defecto ` +
+            `por un factor de ${factor.toFixed(4)}. Las cotizaciones anteriores no se tocan.\n\n¿Continuar?`
+        );
+        if (!ok) {
+          setSaving(false);
+          return;
+        }
+        await convertCatalogAmounts(factor);
+        const moneyKeys = ['defaultElectricityRate', 'defaultLaborRate', 'defaultMinPrice'];
+        for (const key of moneyKeys) {
+          const val = Number(form[key]);
+          if (Number.isFinite(val)) nextForm[key] = Math.round(val * factor * 100) / 100;
+        }
+      }
       await updateBrand({
-        ...form,
-        name: String(form.name || '').trim(),
-        whatsapp: String(form.whatsapp || '').replace(/[^\d]/g, ''),
-        vesRate: Math.max(0, num(form.vesRate, 0)),
+        ...nextForm,
+        name: String(nextForm.name || '').trim(),
+        whatsapp: String(nextForm.whatsapp || '').replace(/[^\d]/g, ''),
+        vesRate: Math.max(0, num(nextForm.vesRate, 0)),
       });
+      await refreshWorkspace({ silent: true });
       setDirty(false);
-      pushToast('Ajustes guardados');
+      pushToast(oldCurrency !== newCurrency ? 'Moneda convertida y ajustes guardados' : 'Ajustes guardados');
     } catch (err) {
       pushToast(err?.message || 'No se pudieron guardar los ajustes.', 'error');
     } finally {
@@ -168,6 +206,8 @@ export default function SettingsPage() {
   }
 
   const logoSrc = form.logoDataUrl || defaultLogoUrl;
+  const workingCurrency = form.workingCurrency || 'EUR';
+  const currencyMeta = getCurrencyMeta(workingCurrency);
   const ratesLoading = liveRates.loading || rateBusy;
   const displayName = member?.displayName || user?.email || 'Usuario';
 
@@ -307,7 +347,7 @@ export default function SettingsPage() {
               </span>
               <div>
                 <h2>Moneda y tasa de cambio</h2>
-                <p>Moneda base: Euro (€). Referencia BCV Euro para convertir a bolívares.</p>
+                <p>Moneda de trabajo: {currencyMeta.name} ({currencyMeta.symbol}). La tasa elegida se usa para convertir a bolívares en las nuevas cotizaciones.</p>
               </div>
             </div>
             <button type="button" className="mini-link-btn" onClick={handleRefreshRates} disabled={ratesLoading}>
@@ -334,45 +374,59 @@ export default function SettingsPage() {
           </div>
 
           <div className="rate-grid">
-            {[
-              { id: 'bcv', title: 'BCV Euro oficial', entry: liveRates.bcv, sub: liveRates.bcv?.updatedAt ? `Act. ${formatRateTime(liveRates.bcv.updatedAt)}` : 'Toca para aplicar' },
-              {
-                id: 'paralelo',
-                title: 'Euro paralelo (referencia)',
-                entry: liveRates.paralelo,
-                sub: liveRates.paralelo?.updatedAt ? `Act. ${formatRateTime(liveRates.paralelo.updatedAt)}` : 'Toca para aplicar',
-              },
-            ].map((card) => (
-              <button
-                key={card.id}
-                type="button"
-                className={`rate-card ${form.vesSource === card.id ? 'active' : ''}`}
-                disabled={!card.entry}
-                onClick={() => handleApplyRateCard(card.id)}
-              >
-                <span className="rate-card-title">
-                  {card.title}
-                  {form.vesSource === card.id ? <span className="rate-active-dot" aria-hidden="true" /> : null}
-                </span>
-                <strong>{card.entry ? `${form.vesLabel || 'Bs.'} ${formatRate(card.entry.rate)}` : liveRates.loading ? 'Cargando…' : 'No disponible'}</strong>
-                <small>{card.sub}</small>
-              </button>
-            ))}
+            {RATE_SOURCES.map((source) => {
+              const entry = liveRates[source.id];
+              const active = form.vesSource === source.id;
+              return (
+                <button
+                  key={source.id}
+                  type="button"
+                  className={`rate-card ${active ? 'active' : ''}`}
+                  disabled={!entry}
+                  onClick={() => handleApplyRateCard(source.id)}
+                >
+                  <span className="rate-card-title">
+                    {source.label}
+                    {active ? <span className="rate-active-dot" aria-hidden="true" /> : null}
+                  </span>
+                  <strong>{entry ? `${form.vesLabel || 'Bs.'} ${formatRate(entry.rate)}` : liveRates.loading ? 'Cargando…' : 'No disponible'}</strong>
+                  <small>{entry?.updatedAt ? `${source.hint} · Act. ${formatRateTime(entry.updatedAt)}` : source.hint}</small>
+                </button>
+              );
+            })}
           </div>
           {liveRates.error ? <p className="form-error-inline">{liveRates.error}</p> : null}
           {liveRates.warnings?.length ? <p className="form-hint">{liveRates.warnings.join(' ')}</p> : null}
 
-          <div className="form-grid form-grid-3 rate-fields">
+          <div className="form-grid form-grid-2 rate-fields">
             <label className="field">
               <span className="field-label">Fuente activa</span>
               <select className="select" value={form.vesSource || 'manual'} onChange={(e) => handleSourceChange(e.target.value)}>
                 <option value="manual">Manual</option>
-                <option value="bcv">BCV Euro oficial</option>
-                <option value="paralelo">Euro paralelo</option>
+                {RATE_SOURCES.map((source) => (
+                  <option key={source.id} value={source.id}>{source.label}</option>
+                ))}
               </select>
             </label>
             <label className="field">
-              <span className="field-label">Tasa (Bs. por €1)</span>
+              <span className="field-label">Moneda de trabajo</span>
+              <select
+                className="select"
+                value={workingCurrency}
+                disabled={(form.vesSource || 'manual') !== 'manual'}
+                onChange={(e) => setField('workingCurrency', e.target.value)}
+              >
+                <option value="EUR">Euro (€)</option>
+                <option value="USD">Dólar ($)</option>
+              </select>
+              <span className="field-hint">
+                {(form.vesSource || 'manual') !== 'manual'
+                  ? 'La moneda la define la fuente de tasa seleccionada.'
+                  : 'En modo manual eliges la moneda de trabajo.'}
+              </span>
+            </label>
+            <label className="field">
+              <span className="field-label">Tasa (Bs. por {currencyMeta.symbol}1)</span>
               <input
                 className="input"
                 type="number"
@@ -418,14 +472,14 @@ export default function SettingsPage() {
               <span className="field-label">Electricidad</span>
               <span className="input-suffix-wrap">
                 <input className="input" type="number" min="0" step="0.01" value={form.defaultElectricityRate} onChange={(e) => setNumField('defaultElectricityRate', e.target.value)} />
-                <span className="input-suffix">€/kWh</span>
+                <span className="input-suffix">{currencyMeta.symbol}/kWh</span>
               </span>
             </label>
             <label className="field">
               <span className="field-label">Mano de obra</span>
               <span className="input-suffix-wrap">
                 <input className="input" type="number" min="0" step="0.5" value={form.defaultLaborRate} onChange={(e) => setNumField('defaultLaborRate', e.target.value)} />
-                <span className="input-suffix">€/h</span>
+                <span className="input-suffix">{currencyMeta.symbol}/h</span>
               </span>
             </label>
             <label className="field">
@@ -453,15 +507,15 @@ export default function SettingsPage() {
               <span className="field-label">Redondeo inicial</span>
               <select className="select" value={form.defaultRounding || '0.5'} onChange={(e) => setField('defaultRounding', e.target.value)}>
                 <option value="none">Exacto</option>
-                <option value="0.5">€0.50</option>
-                <option value="1">€1</option>
-                <option value="5">€5</option>
+                <option value="0.5">{currencyMeta.symbol}0.50</option>
+                <option value="1">{currencyMeta.symbol}1</option>
+                <option value="5">{currencyMeta.symbol}5</option>
               </select>
             </label>
             <label className="field">
               <span className="field-label">Precio mínimo</span>
               <span className="input-prefix-wrap">
-                <span className="input-prefix">€</span>
+                <span className="input-prefix">{currencyMeta.symbol}</span>
                 <input className="input" type="number" min="0" step="0.5" value={form.defaultMinPrice} onChange={(e) => setNumField('defaultMinPrice', e.target.value)} />
               </span>
             </label>

@@ -13,6 +13,7 @@ import { useApp } from '../context/AppProvider.jsx';
 import { Button, EmptyState } from '../components/ui.jsx';
 import QuoteCard from '../components/QuoteCard.jsx';
 import { formatMoney } from '../js/calculator.js';
+import { convertAmount } from '../js/currency.js';
 import { computeOrderTotals, filterQuotes, quoteStatusCounts, sortQuotes } from '../js/orderMath.js';
 
 const FILTERS = [
@@ -23,14 +24,20 @@ const FILTERS = [
   { id: 'rechazada', label: 'Rechazadas' },
 ];
 
-function sumTotals(quotes, status) {
+function sumTotals(quotes, status, brand, liveRates) {
+  const target = brand?.workingCurrency || 'EUR';
   return quotes
     .filter((q) => q.quoteStatus === status)
-    .reduce((sum, q) => sum + computeOrderTotals(q.items, q.discountPct).total, 0);
+    .reduce(
+      (sum, q) =>
+        sum + convertAmount(computeOrderTotals(q.items, q.discountPct).total, q.currency || 'EUR', target, brand, liveRates),
+      0
+    );
 }
 
 export default function QuotesPage({ onNavigate, onNewQuote }) {
-  const { quotes } = useApp();
+  const { quotes, brand, liveRates } = useApp();
+  const workingCurrency = brand?.workingCurrency || 'EUR';
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('todas');
 
@@ -83,7 +90,7 @@ export default function QuotesPage({ onNavigate, onNewQuote }) {
                   </span>
                   <span className="stat-copy">
                     <small>{stat.label}</small>
-                    <strong>{formatMoney(sumTotals(quotes, stat.id))}</strong>
+                    <strong>{formatMoney(sumTotals(quotes, stat.id, brand, liveRates), workingCurrency)}</strong>
                     <em>{stat.sub}</em>
                   </span>
                 </button>

@@ -20,6 +20,7 @@ import ItemEditor from './ItemEditor.jsx';
 import { formatDuration, formatMoney, formatVes } from '../js/calculator.js';
 import { computeOrderTotals, getItemUnitPrice } from '../js/orderMath.js';
 import { formatOrderNumber } from '../js/quote.js';
+import { getQuoteRate } from '../js/currency.js';
 import { safeExternalUrl } from '../lib/browser.js';
 
 function draftFromQuote(quote) {
@@ -32,7 +33,7 @@ function draftFromQuote(quote) {
 }
 
 export default function QuoteBuilderPage({ quoteId = null, onNavigate, registerNavGuard }) {
-  const { quotes, brand, createOrUpdateQuote, pushToast } = useApp();
+  const { quotes, brand, liveRates, createOrUpdateQuote, pushToast } = useApp();
   const isEdit = Boolean(quoteId);
   const existing = isEdit ? quotes.find((q) => q.id === quoteId) || null : null;
   const [draft, setDraft] = useState(() => draftFromQuote(existing));
@@ -79,6 +80,9 @@ export default function QuoteBuilderPage({ quoteId = null, onNavigate, registerN
   }, [dirty]);
 
   const totals = useMemo(() => computeOrderTotals(items, draft.discountPct), [items, draft.discountPct]);
+  const draftCurrency = existing?.currency || brand.workingCurrency || 'EUR';
+  const draftRate = existing ? getQuoteRate(existing, brand, liveRates).rate : Number(brand?.vesRate) || 0;
+  const money = (value) => formatMoney(value, draftCurrency);
   const isApproved = existing?.quoteStatus === 'aprobada';
 
   function setField(field, value) {
@@ -144,6 +148,9 @@ export default function QuoteBuilderPage({ quoteId = null, onNavigate, registerN
         clientPhone: draft.clientPhone.trim(),
         discountPct: Math.min(90, Math.max(0, Number(draft.discountPct) || 0)),
         quoteStatus: 'borrador',
+        currency: existing?.currency || brand.workingCurrency || 'EUR',
+        rateSource: existing?.rateSource || brand.vesSource || 'eur_bcv',
+        initialRate: existing?.initialRate || Number(brand.vesRate) || 0,
         sentAt: null,
         approvedAt: null,
         rejectedAt: null,
@@ -353,8 +360,8 @@ export default function QuoteBuilderPage({ quoteId = null, onNavigate, registerN
                           </button>
                         </div>
                         <div className="quote-draft-price">
-                          <strong>{formatMoney(unit * qty)}</strong>
-                          {qty > 1 ? <small>{formatMoney(unit)} c/u</small> : null}
+                          <strong>{money(unit * qty)}</strong>
+                          {qty > 1 ? <small>{money(unit)} c/u</small> : null}
                         </div>
                         <div className="quote-draft-actions">
                           <IconButton label={`Ajustar ${item.name}`} onClick={() => setItemEditor({ open: true, item })}>
@@ -416,22 +423,22 @@ export default function QuoteBuilderPage({ quoteId = null, onNavigate, registerN
             <div className="summary-lines">
               <div>
                 <span>Subtotal</span>
-                <strong>{formatMoney(totals.subtotal)}</strong>
+                <strong>{money(totals.subtotal)}</strong>
               </div>
               {totals.discountAmount > 0 ? (
                 <div className="discount-line">
                   <span>Descuento ({totals.discountPct}%)</span>
-                  <strong>-{formatMoney(totals.discountAmount)}</strong>
+                  <strong>-{money(totals.discountAmount)}</strong>
                 </div>
               ) : null}
               <div className="summary-total-line">
                 <span>Total</span>
-                <strong>{formatMoney(totals.total)}</strong>
+                <strong>{money(totals.total)}</strong>
               </div>
-              {brand.showVes && Number(brand.vesRate) > 0 ? (
+              {brand.showVes && draftRate > 0 ? (
                 <div className="summary-ves-line">
                   <span>En {brand.vesLabel || 'Bs.'}</span>
-                  <strong>{formatVes(totals.total * Number(brand.vesRate), brand.vesLabel)}</strong>
+                  <strong>{formatVes(totals.total * draftRate, brand.vesLabel)}</strong>
                 </div>
               ) : null}
             </div>
@@ -448,7 +455,7 @@ export default function QuoteBuilderPage({ quoteId = null, onNavigate, registerN
       <div className="save-bar">
         <div className="save-bar-copy">
           <small>{isEdit ? 'Editando cotización' : 'Nueva cotización'}</small>
-          <strong>{formatMoney(totals.total)} · {items.length} {items.length === 1 ? 'producto' : 'productos'}</strong>
+          <strong>{money(totals.total)} · {items.length} {items.length === 1 ? 'producto' : 'productos'}</strong>
         </div>
         <div className="save-bar-actions">
           <Button variant="ghost" onClick={requestLeave} disabled={saving}>

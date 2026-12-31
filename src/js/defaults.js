@@ -20,11 +20,15 @@ export const DEFAULT_BRAND = {
 Banesco
 
 Binance: jallares@gmail.com`,
+  workingCurrency: 'EUR',
   showVes: true,
   vesRate: 1014.43,
   vesLabel: 'Bs.',
-  vesSource: 'bcv', // 'manual' | 'bcv' (Euro oficial) | 'paralelo' (Euro paralelo)
+  vesSource: 'eur_bcv', // 'eur_bcv' | 'usd_bcv' | 'usd_binance' | 'manual'
   vesRateUpdatedAt: '',
+  publicMarginPct: 40,
+  publicDisclaimer:
+    'Precio base estimado. Puede subir o bajar según la revisión del modelo y el acuerdo con el responsable de ventas.',
   defaultElectricityRate: 0.12, // EUR per kWh
   defaultLaborRate: 5.0, // EUR per hour of active work
   defaultFailurePct: 8,

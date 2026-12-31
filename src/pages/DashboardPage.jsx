@@ -15,6 +15,7 @@ import { useApp } from '../context/AppProvider.jsx';
 import { Button, EmptyState, Badge } from '../components/ui.jsx';
 import OrderCard from '../components/OrderCard.jsx';
 import { formatMoney, formatVes } from '../js/calculator.js';
+import { convertAmount } from '../js/currency.js';
 import {
   getPaymentStatus,
   getPriority,
@@ -33,14 +34,19 @@ function greeting() {
 }
 
 export default function DashboardPage({ onNavigate, onNewQuote }) {
-  const { orders, brand, member } = useApp();
+  const { orders, brand, member, liveRates } = useApp();
+  const workingCurrency = brand?.workingCurrency || 'EUR';
   const activeOrders = sortOrders(orders.filter((order) => order.productionStatus !== 'entregado'));
   const urgentCount = activeOrders.filter((order) => order.priority === 'urgente').length;
   const pendingPayments = orders
     .filter((order) => order.paymentStatus !== 'pagado')
     .map((order) => ({ order, totals: computeOrderTotals(order.items, order.discountPct) }))
     .sort((a, b) => b.totals.total - a.totals.total);
-  const receivable = pendingPayments.reduce((sum, entry) => sum + entry.totals.total, 0);
+  const receivable = pendingPayments.reduce(
+    (sum, entry) =>
+      sum + convertAmount(entry.totals.total, entry.order.currency || 'EUR', workingCurrency, brand, liveRates),
+    0
+  );
   const inProduction = orders.filter((order) =>
     ['en_cola', 'imprimiendo', 'post_proceso'].includes(order.productionStatus)
   ).length;
@@ -91,7 +97,7 @@ export default function DashboardPage({ onNavigate, onNewQuote }) {
           </span>
           <span className="stat-copy">
             <small>Por cobrar</small>
-            <strong>{formatMoney(receivable)}</strong>
+            <strong>{formatMoney(receivable, workingCurrency)}</strong>
             <em>{pendingPayments.length} {pendingPayments.length === 1 ? 'pedido pendiente' : 'pedidos pendientes'}</em>
           </span>
         </button>
@@ -189,7 +195,7 @@ export default function DashboardPage({ onNavigate, onNewQuote }) {
                       <CalendarClock size={15} aria-hidden="true" />
                       <span>{formatDueDate(order.dueDate)}</span>
                     </span>
-                    <span className="priority-total">{formatMoney(totals.total)}</span>
+                    <span className="priority-total">{formatMoney(totals.total, order.currency || workingCurrency)}</span>
                     <ArrowRight size={17} className="priority-arrow" aria-hidden="true" />
                   </button>
                 );
@@ -259,7 +265,7 @@ export default function DashboardPage({ onNavigate, onNewQuote }) {
               <>
                 <div className="collections-total">
                   <small>Total pendiente</small>
-                  <strong>{formatMoney(receivable)}</strong>
+                  <strong>{formatMoney(receivable, workingCurrency)}</strong>
                   {brand.showVes && Number(brand.vesRate) > 0 ? (
                     <span>{formatVes(receivable * Number(brand.vesRate), brand.vesLabel)}</span>
                   ) : null}
@@ -279,7 +285,7 @@ export default function DashboardPage({ onNavigate, onNewQuote }) {
                           <small>{formatOrderNumber(order.orderNumber)}</small>
                         </span>
                         <span className="collection-right">
-                          <strong>{formatMoney(totals.total)}</strong>
+                          <strong>{formatMoney(totals.total, order.currency || workingCurrency)}</strong>
                           <Badge tone={payment.tone}>{payment.label}</Badge>
                         </span>
                       </button>

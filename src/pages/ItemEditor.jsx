@@ -37,6 +37,7 @@ const PROFIT_PRESETS = [
 
 export default function ItemEditor({ open, item, defaultName = 'Producto', onClose, onSave }) {
   const { brand, filaments, printers, pushToast } = useApp();
+  const money = (value) => formatMoney(value, brand.workingCurrency || 'EUR');
   const [name, setName] = useState('');
   const [quantity, setQuantity] = useState(1);
   const [config, setConfig] = useState(() => createDefaultItemConfig({ brand, printers, filaments }));
@@ -350,20 +351,20 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
       <div className="item-live-summary">
         <div>
           <small>Costo / u.</small>
-          <strong>{formatMoney(calc.unitBaseCost)}</strong>
+          <strong>{money(calc.unitBaseCost)}</strong>
         </div>
         <div>
           <small>Precio / u.</small>
-          <strong className="accent-text">{formatMoney(calc.unitFinalPrice)}</strong>
+          <strong className="accent-text">{money(calc.unitFinalPrice)}</strong>
         </div>
         <div>
           <small>Total ×{calc.qty}</small>
-          <strong>{formatMoney(calc.totalFinalPrice)}</strong>
+          <strong>{money(calc.totalFinalPrice)}</strong>
         </div>
         <div className="hide-xs">
           <small>Ganancia</small>
           <strong className="green-text">
-            {formatMoney(calc.totalProfit)} · {calc.effectiveMarginPct.toFixed(0)}%
+            {money(calc.totalProfit)} · {calc.effectiveMarginPct.toFixed(0)}%
           </strong>
         </div>
       </div>
@@ -602,10 +603,10 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
               </label>
               <div className={`quick-price-box ${calc.isReady ? '' : 'is-pending'}`}>
                 <small>Precio de venta por unidad</small>
-                <strong>{formatMoney(calc.unitFinalPrice)}</strong>
+                <strong>{money(calc.unitFinalPrice)}</strong>
                 <span>
                   {calc.isReady
-                    ? `Total ${formatMoney(calc.totalFinalPrice)} · ganancia ${calc.effectiveMarginPct.toFixed(0)}%`
+                    ? `Total ${money(calc.totalFinalPrice)} · ganancia ${calc.effectiveMarginPct.toFixed(0)}%`
                     : 'Esperando datos para calcular'}
                 </span>
               </div>
@@ -768,15 +769,15 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
                     >
                       {printers.map((printer) => (
                         <option key={printer.id} value={printer.id}>
-                          {printer.name} · {formatMoney(getPrinterHourlyRates(printer, brand.defaultElectricityRate).totalPerHr)}/h
+                          {printer.name} · {money(getPrinterHourlyRates(printer, brand.defaultElectricityRate).totalPerHr)}/h
                         </option>
                       ))}
                     </select>
                   </label>
                 </div>
                 <p className="form-hint">
-                  Costo de máquina: {formatMoney(hourly.totalPerHr)}/h (luz {formatMoney(hourly.electricityPerHr)} + desgaste{' '}
-                  {formatMoney(hourly.depreciationPerHr)} + mant. {formatMoney(hourly.maintenancePerHr)}).
+                  Costo de máquina: {money(hourly.totalPerHr)}/h (luz {money(hourly.electricityPerHr)} + desgaste{' '}
+                  {money(hourly.depreciationPerHr)} + mant. {money(hourly.maintenancePerHr)}).
                 </p>
 
                 <div className="form-divider" />
@@ -899,7 +900,7 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
                     {marginMode
                       ? `Margen ${Number(config.profitPct).toFixed(0)}% sobre venta · equivale a ${calc.effectiveMarkupPct.toFixed(0)}% sobre costo.`
                       : `Markup ${Number(config.profitPct).toFixed(0)}% sobre costo · margen real ${calc.effectiveMarginPct.toFixed(1)}% sobre venta.`}{' '}
-                    Ganancia {formatMoney(calc.unitProfit)}/u.
+                    Ganancia {money(calc.unitProfit)}/u.
                   </p>
                 </div>
                 <p className="form-hint muted">

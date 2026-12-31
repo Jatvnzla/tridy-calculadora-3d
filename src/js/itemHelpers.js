@@ -156,15 +156,29 @@ export function computeItemSummary(config, quantity, printers = [], brand = {}) 
   };
 }
 
-export function buildItemRecord({ id, name, quantity, config, printers, brand }) {
+export function buildItemRecord({ id, name, quantity, config, printers, brand, priceOverride = null }) {
   const qty = Math.max(1, Math.round(Number(quantity) || 1));
   const cleanConfig = { ...config, quantity: qty, discountPct: 0 };
   const summary = computeItemSummary(cleanConfig, qty, printers, brand);
+  let override = null;
+  if (priceOverride !== null && priceOverride !== undefined && priceOverride !== '') {
+    const n = Number(priceOverride);
+    if (Number.isFinite(n) && n >= 0) {
+      override = Math.round(n * 100) / 100;
+      summary.unitFinalPrice = override;
+      summary.totalPrice = override * qty;
+      summary.unitProfit = override - summary.unitBaseCost;
+      summary.totalProfit = summary.unitProfit * qty;
+      summary.effectiveMarginPct = override > 0 ? (summary.unitProfit / override) * 100 : 0;
+      summary.effectiveMarkupPct = summary.unitBaseCost > 0 ? (summary.unitProfit / summary.unitBaseCost) * 100 : 0;
+    }
+  }
   return {
     id: id || crypto.randomUUID(),
     name: (name || '').trim() || 'Producto sin nombre',
     quantity: qty,
     config: cleanConfig,
     summary,
+    priceOverride: override,
   };
 }

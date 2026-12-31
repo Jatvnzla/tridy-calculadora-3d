@@ -12,8 +12,11 @@ export function formatOrderNumber(orderNumber) {
  * Cotización completa de un pedido: todos los productos en un solo mensaje,
  * sin exponer costos internos, mano de obra ni márgenes.
  */
-export function buildQuoteMessage(order, items = [], brand = {}) {
+export function buildQuoteMessage(order, items = [], brand = {}, rateInfo = null) {
   const totals = computeOrderTotals(items, order?.discountPct);
+  const currency = order?.currency || brand?.workingCurrency || 'EUR';
+  const vesRate = Number(rateInfo?.rate ?? brand?.vesRate ?? 0);
+  const money = (value) => formatMoney(value, currency);
   const biz = (brand?.name || 'TRiDY').trim();
   const title = (order?.title || '').trim();
   const client = (order?.clientName || '').trim();
@@ -40,10 +43,10 @@ export function buildQuoteMessage(order, items = [], brand = {}) {
       const unit = Math.max(0, Number(item?.summary?.unitFinalPrice) || 0);
       const name = (item.name || 'Producto').trim();
       if (qty > 1) {
-        lines.push(`${idx + 1}. *${name}* ×${qty} — *${formatMoney(unit * qty)}*`);
-        lines.push(`   ${formatMoney(unit)} c/u`);
+        lines.push(`${idx + 1}. *${name}* ×${qty} — *${money(unit * qty)}*`);
+        lines.push(`   ${money(unit)} c/u`);
       } else {
-        lines.push(`${idx + 1}. *${name}* — *${formatMoney(unit)}*`);
+        lines.push(`${idx + 1}. *${name}* — *${money(unit)}*`);
       }
       const included = (item?.config?.extrasNote || '').trim();
       if (included) lines.push(`   _Incluye: ${included}_`);
@@ -51,14 +54,14 @@ export function buildQuoteMessage(order, items = [], brand = {}) {
   }
   lines.push('');
   if (totals.discountAmount > 0) {
-    lines.push(`Subtotal: ${formatMoney(totals.subtotal)}`);
-    lines.push(`Descuento (${totals.discountPct}%): -${formatMoney(totals.discountAmount)}`);
+    lines.push(`Subtotal: ${money(totals.subtotal)}`);
+    lines.push(`Descuento (${totals.discountPct}%): -${money(totals.discountAmount)}`);
   }
-  lines.push(`💰 *Total: ${formatMoney(totals.total)}*`);
-  if (brand?.showVes && Number(brand?.vesRate) > 0) {
+  lines.push(`💰 *Total: ${money(totals.total)}*`);
+  if (brand?.showVes && vesRate > 0) {
     const label = brand?.vesLabel || 'Bs.';
-    lines.push(`💵 *En ${label}:* ${formatVes(totals.total * Number(brand.vesRate), label)}`);
-    lines.push(`_Referencia a tasa ${Number(brand.vesRate).toFixed(2)} Bs./EUR_`);
+    lines.push(`💵 *En ${label}:* ${formatVes(totals.total * vesRate, label)}`);
+    lines.push(`_Referencia a tasa ${vesRate.toFixed(2)} Bs./${currency}_`);
   }
   const paymentDetails = String(brand?.paymentDetails || '').trim();
   if (paymentDetails) {

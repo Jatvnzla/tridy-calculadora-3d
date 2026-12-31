@@ -28,6 +28,13 @@ function mapQuote(row) {
     priority: row.priority || 'normal',
     dueDate: row.due_date || '',
     discountPct: Number(row.discount_pct) || 0,
+    currency: row.currency || 'EUR',
+    rateSource: row.rate_source || 'eur_bcv',
+    initialRate: Number(row.initial_rate) || 0,
+    lockedRate: row.locked_rate !== null && row.locked_rate !== undefined ? Number(row.locked_rate) : null,
+    lockedRateSource: row.locked_rate_source || null,
+    lockedRateAt: row.locked_rate_at || null,
+    lockedTotalVes: row.locked_total_ves !== null && row.locked_total_ves !== undefined ? Number(row.locked_total_ves) : null,
     createdBy: row.created_by || null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -45,6 +52,7 @@ function mapItem(row) {
     quantity: Number(row.quantity) || 1,
     config: row.config || {},
     summary: row.summary || {},
+    priceOverride: row.price_override !== null && row.price_override !== undefined ? Number(row.price_override) : null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -58,6 +66,7 @@ function mapFilament(row) {
     color: row.color || '#10B981',
     pricePerKg: Number(row.price_per_kg) || 0,
     spoolGrams: Number(row.spool_grams) || 1000,
+    publicVisible: row.public_visible !== false,
   };
 }
 
@@ -86,12 +95,13 @@ export async function fetchMembership(email) {
 }
 
 export async function fetchWorkspace() {
-  const [settingsRes, filamentsRes, printersRes, quotesRes, itemsRes] = await Promise.all([
+  const [settingsRes, filamentsRes, printersRes, quotesRes, itemsRes, servicesRes] = await Promise.all([
     supabase.from('business_settings').select('brand, updated_at').eq('id', 1).maybeSingle(),
     supabase.from('filaments').select('*').order('created_at', { ascending: true }),
     supabase.from('printers').select('*').order('created_at', { ascending: true }),
     supabase.from('quotes').select('*').order('quote_number', { ascending: false }),
     supabase.from('quote_items').select('*').order('position', { ascending: true }),
+    supabase.from('service_options').select('*').order('kind', { ascending: true }).order('sort_order', { ascending: true }),
   ]);
 
   if (settingsRes.error) fail('No se pudieron cargar los ajustes', settingsRes.error);
@@ -99,6 +109,7 @@ export async function fetchWorkspace() {
   if (printersRes.error) fail('No se pudo cargar el catálogo de impresoras', printersRes.error);
   if (quotesRes.error) fail('No se pudieron cargar las cotizaciones', quotesRes.error);
   if (itemsRes.error) fail('No se pudieron cargar los productos de las cotizaciones', itemsRes.error);
+  if (servicesRes.error) fail('No se pudieron cargar empaques y post-procesos', servicesRes.error);
 
   const items = (itemsRes.data || []).map(mapItem);
   const itemsByQuote = new Map();
@@ -114,8 +125,11 @@ export async function fetchWorkspace() {
   }));
 
   const brand = { ...DEFAULT_BRAND, ...((settingsRes.data && settingsRes.data.brand) || {}) };
-  // Compatibilidad: la referencia P2P USDT ya no aplica al trabajar en euros.
-  if (!['manual', 'bcv', 'paralelo'].includes(brand.vesSource)) brand.vesSource = 'bcv';
+  if (brand.vesSource === 'bcv' || brand.vesSource === 'paralelo') brand.vesSource = 'eur_bcv';
+  if (!['manual', 'eur_bcv', 'usd_bcv', 'usd_binance'].includes(brand.vesSource)) brand.vesSource = 'eur_bcv';
+  if (!['EUR', 'USD'].includes(brand.workingCurrency)) {
+    brand.workingCurrency = brand.vesSource === 'eur_bcv' ? 'EUR' : brand.vesSource === 'manual' ? 'EUR' : 'USD';
+  }
 
   return {
     brand,
@@ -123,6 +137,14 @@ export async function fetchWorkspace() {
     printers: (printersRes.data || []).map(mapPrinter),
     quotes,
     items,
+    serviceOptions: (servicesRes.data || []).map((r) => ({
+      id: r.id,
+      kind: r.kind,
+      name: r.name,
+      cost: Number(r.cost) || 0,
+      active: r.active !== false,
+      sortOrder: r.sort_order ?? 0,
+    })),
   };
 }
 
@@ -157,6 +179,9 @@ function quoteRow(quote, now) {
       row.rejected_at = quote.rejectedAt || now;
     }
   }
+  if (quote.currency) row.currency = quote.currency;
+  if (quote.rateSource) row.rate_source = quote.rateSource;
+  if (quote.initialRate !== undefined && quote.initialRate !== null) row.initial_rate = Math.max(0, Number(quote.initialRate) || 0);
   return row;
 }
 
@@ -196,6 +221,9 @@ export async function saveQuote(quote, items, { isNew = false } = {}) {
     quantity: Math.max(1, Math.round(Number(item.quantity) || 1)),
     config: item.config || {},
     summary: item.summary || {},
+    price_override: item.priceOverride === null || item.priceOverride === undefined || item.priceOverride === ''
+      ? null
+      : Math.max(0, Number(item.priceOverride) || 0),
     updated_at: now,
   }));
   const keepIds = itemRows.map((row) => row.id);
@@ -230,6 +258,14 @@ export async function patchQuote(id, patch) {
   if ('clientName' in patch) row.client_name = String(patch.clientName || '').trim();
   if ('clientPhone' in patch) row.client_phone = String(patch.clientPhone || '').trim();
   if ('notes' in patch) row.notes = String(patch.notes || '').trim();
+  if ('lockedRate' in patch) {
+    row.locked_rate = patch.lockedRate === null || patch.lockedRate === '' ? null : Math.max(0, Number(patch.lockedRate) || 0);
+  }
+  if ('lockedRateSource' in patch) row.locked_rate_source = patch.lockedRateSource || null;
+  if ('lockedRateAt' in patch) row.locked_rate_at = patch.lockedRateAt || null;
+  if ('lockedTotalVes' in patch) {
+    row.locked_total_ves = patch.lockedTotalVes === null || patch.lockedTotalVes === '' ? null : Math.max(0, Number(patch.lockedTotalVes) || 0);
+  }
   if ('quoteStatus' in patch) {
     row.quote_status = patch.quoteStatus || 'borrador';
     if (row.quote_status === 'borrador') {
@@ -268,6 +304,7 @@ export async function saveFilament(filament) {
     color: filament.color || '#10B981',
     price_per_kg: Math.max(0, Number(filament.pricePerKg) || 0),
     spool_grams: Math.max(1, Number(filament.spoolGrams) || 1000),
+    public_visible: filament.publicVisible !== false,
   };
   const { data, error } = await supabase.from('filaments').upsert(row).select('*').single();
   if (error) fail('No se pudo guardar el filamento', error);
@@ -304,4 +341,71 @@ export async function saveBrand(brand) {
     .upsert({ id: 1, brand, updated_at: new Date().toISOString() }, { onConflict: 'id' });
   if (error) fail('No se pudieron guardar los ajustes', error);
   return brand;
+}
+
+export async function saveServiceOption(option) {
+  const row = {
+    id: option.id || `${option.kind === 'postproceso' ? 'post' : 'empaque'}-${crypto.randomUUID().slice(0, 8)}`,
+    kind: option.kind === 'postproceso' ? 'postproceso' : 'empaque',
+    name: String(option.name || '').trim(),
+    cost: Math.max(0, Number(option.cost) || 0),
+    active: option.active !== false,
+    sort_order: Math.max(0, Number(option.sortOrder) || 0),
+  };
+  const { data, error } = await supabase.from('service_options').upsert(row).select('*').single();
+  if (error) fail('No se pudo guardar la opción', error);
+  return {
+    id: data.id,
+    kind: data.kind,
+    name: data.name,
+    cost: Number(data.cost) || 0,
+    active: data.active !== false,
+    sortOrder: data.sort_order ?? 0,
+  };
+}
+
+export async function deleteServiceOption(id) {
+  const { error } = await supabase.from('service_options').delete().eq('id', id);
+  if (error) fail('No se pudo eliminar la opción', error);
+}
+
+const round2 = (v) => Math.round(v * 100) / 100;
+const round4 = (v) => Math.round(v * 10000) / 10000;
+
+/**
+ * Convierte los importes monetarios del catálogo y opciones de servicio
+ * (filamentos, impresoras, empaques/postprocesos) por un factor de moneda.
+ */
+export async function convertCatalogAmounts(factor) {
+  const f = Number(factor);
+  if (!Number.isFinite(f) || f <= 0) throw new Error('Factor de conversión inválido');
+  const [filRes, printRes, svcRes] = await Promise.all([
+    supabase.from('filaments').select('id, price_per_kg'),
+    supabase.from('printers').select('id, price, maintenance_per_hour'),
+    supabase.from('service_options').select('id, cost'),
+  ]);
+  if (filRes.error) fail('No se pudo leer filamentos para convertir', filRes.error);
+  if (printRes.error) fail('No se pudo leer impresoras para convertir', printRes.error);
+  if (svcRes.error) fail('No se pudo leer empaques/postprocesos para convertir', svcRes.error);
+
+  const operations = [
+    ...(filRes.data || []).map((r) =>
+      supabase.from('filaments').update({ price_per_kg: round2((Number(r.price_per_kg) || 0) * f) }).eq('id', r.id)
+    ),
+    ...(printRes.data || []).map((r) =>
+      supabase
+        .from('printers')
+        .update({
+          price: round2((Number(r.price) || 0) * f),
+          maintenance_per_hour: round4((Number(r.maintenance_per_hour) || 0) * f),
+        })
+        .eq('id', r.id)
+    ),
+    ...(svcRes.data || []).map((r) =>
+      supabase.from('service_options').update({ cost: round2((Number(r.cost) || 0) * f) }).eq('id', r.id)
+    ),
+  ];
+  const results = await Promise.all(operations);
+  const error = results.find((r) => r.error)?.error;
+  if (error) fail('No se pudo convertir el catálogo', error);
 }

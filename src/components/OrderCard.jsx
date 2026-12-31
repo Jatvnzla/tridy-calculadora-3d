@@ -1,6 +1,7 @@
 import { CalendarDays } from 'lucide-react';
 import { useApp } from '../context/AppProvider.jsx';
 import { formatMoney, formatVes } from '../js/calculator.js';
+import { getQuoteRate } from '../js/currency.js';
 import { getPaymentStatus, getPriority, getProductionStatus } from '../js/constants.js';
 import { computeOrderTotals, isOrderOverdue } from '../js/orderMath.js';
 import { formatOrderNumber } from '../js/quote.js';
@@ -14,14 +15,16 @@ export function itemsSummary(items = [], max = 2) {
 }
 
 export default function OrderCard({ order, onClick, compact = false }) {
-  const { brand } = useApp();
+  const { brand, liveRates } = useApp();
   const stage = getProductionStatus(order.productionStatus);
   const payment = getPaymentStatus(order.paymentStatus);
   const priority = getPriority(order.priority);
   const totals = computeOrderTotals(order.items, order.discountPct);
   const overdue = isOrderOverdue(order);
+  const currency = order.currency || brand.workingCurrency || 'EUR';
+  const rateInfo = getQuoteRate(order, brand, liveRates);
   const ves =
-    brand.showVes && Number(brand.vesRate) > 0 ? formatVes(totals.total * Number(brand.vesRate), brand.vesLabel) : '';
+    brand.showVes && rateInfo.rate > 0 ? formatVes(totals.total * rateInfo.rate, brand.vesLabel) : '';
 
   return (
     <button
@@ -47,7 +50,7 @@ export default function OrderCard({ order, onClick, compact = false }) {
       </div>
       <div className="order-card-foot">
         <div className="order-price">
-          <strong>{formatMoney(totals.total)}</strong>
+          <strong>{formatMoney(totals.total, currency)}</strong>
           {ves && !compact ? <small>{ves}</small> : null}
         </div>
         {!compact ? <span className="order-units">{totals.units} u.</span> : null}

@@ -12,6 +12,8 @@ import {
   saveFilament,
   saveQuote,
   savePrinter,
+  saveServiceOption,
+  deleteServiceOption,
 } from '../lib/data.js';
 
 const AppContext = createContext(null);
@@ -23,6 +25,7 @@ function emptyWorkspace() {
     printers: [],
     quotes: [],
     items: [],
+    serviceOptions: [],
   };
 }
 
@@ -30,8 +33,9 @@ const EMPTY_RATES = {
   loading: false,
   fetchedAt: '',
   error: '',
-  bcv: null,
-  paralelo: null,
+  eur_bcv: null,
+  usd_bcv: null,
+  usd_binance: null,
   warnings: [],
 };
 
@@ -107,8 +111,9 @@ export function AppProvider({ children }) {
           loading: false,
           fetchedAt: data.fetchedAt || new Date().toISOString(),
           error: '',
-          bcv: data.bcv || null,
-          paralelo: data.paralelo || null,
+          eur_bcv: data.eur_bcv || null,
+          usd_bcv: data.usd_bcv || null,
+          usd_binance: data.usd_binance || null,
           warnings: Array.isArray(data.warnings) ? data.warnings : [],
         };
         setLiveRates(next);
@@ -134,8 +139,9 @@ export function AppProvider({ children }) {
         }
         if (notify) {
           const parts = [];
-          if (next.bcv) parts.push(`BCV Euro ${Number(next.bcv.rate).toFixed(2)}`);
-          if (next.paralelo) parts.push(`Euro paralelo ${Number(next.paralelo.rate).toFixed(2)}`);
+          if (next.eur_bcv) parts.push(`Euro BCV ${Number(next.eur_bcv.rate).toFixed(2)}`);
+          if (next.usd_bcv) parts.push(`Dólar BCV ${Number(next.usd_bcv.rate).toFixed(2)}`);
+          if (next.usd_binance) parts.push(`Dólar Binance ${Number(next.usd_binance.rate).toFixed(2)}`);
           pushToast(
             parts.length ? `Tasas actualizadas: ${parts.join(' · ')}` : 'Tasas actualizadas',
             'success'
@@ -316,6 +322,23 @@ export function AppProvider({ children }) {
     [refreshWorkspace]
   );
 
+  const upsertServiceOption = useCallback(
+    async (option) => {
+      const saved = await saveServiceOption(option);
+      await refreshWorkspace({ silent: true });
+      return saved;
+    },
+    [refreshWorkspace]
+  );
+
+  const removeServiceOption = useCallback(
+    async (id) => {
+      await deleteServiceOption(id);
+      await refreshWorkspace({ silent: true });
+    },
+    [refreshWorkspace]
+  );
+
   const orders = useMemo(
     () => workspace.quotes.filter((quote) => quote.quoteStatus === 'aprobada'),
     [workspace.quotes]
@@ -336,6 +359,7 @@ export function AppProvider({ children }) {
       orders,
       filaments: workspace.filaments,
       printers: workspace.printers,
+      serviceOptions: workspace.serviceOptions,
       liveRates,
       toasts,
       pushToast,
@@ -352,6 +376,8 @@ export function AppProvider({ children }) {
       removeFilament,
       upsertPrinter,
       removePrinter,
+      upsertServiceOption,
+      removeServiceOption,
     }),
     [
       session,
@@ -378,6 +404,8 @@ export function AppProvider({ children }) {
       removeFilament,
       upsertPrinter,
       removePrinter,
+      upsertServiceOption,
+      removeServiceOption,
     ]
   );
 
