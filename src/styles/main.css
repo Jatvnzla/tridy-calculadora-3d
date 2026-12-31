@@ -7982,6 +7982,40 @@ button.stat-card:hover {
   min-width: 0;
 }
 
+.client-material-entry-identity {
+  display: flex;
+  align-items: flex-start;
+  flex: 1;
+  gap: 12px;
+  min-width: 0;
+}
+
+.client-material-entry-cover {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 72px;
+  height: 72px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+
+.client-material-entry-cover img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.client-material-entry-title {
+  min-width: 0;
+}
+
 .client-material-entry-head h3 {
   margin: 5px 0 0;
   font-family: var(--font-display);
@@ -8570,6 +8604,12 @@ button.stat-card:hover {
 
   .client-material-entry {
     padding: 14px;
+  }
+
+  .client-material-entry-cover {
+    width: 58px;
+    height: 58px;
+    border-radius: 13px;
   }
 
   .client-model-entry-foot {

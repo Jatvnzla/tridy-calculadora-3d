@@ -13,7 +13,7 @@ Aplicación para gestionar el taller de impresión 3D: cotizaciones, pedidos, pr
 - **Asistente por pasos dentro de la misma URL**, sin formularios largos:
   1. **Tus datos**: nombre y WhatsApp. Se recuerdan en el navegador (almacenamiento local) para próximas visitas y se pueden olvidar desde el mismo paso.
   2. **Modelos y cantidad**: se pueden agregar hasta **10 modelos distintos**, cada uno con su enlace, perfil de impresión, gramos, tiempo y cantidad.
-  3. **Materiales y colores**: el cliente elige el filamento de cada línea de color (hasta 8 colores por modelo). Si el perfil trae varios colores se cargan sus líneas; si es de un solo color, se puede agregar otro color igualmente.
+  3. **Materiales y colores**: el cliente elige el filamento de cada línea de color (hasta 8 colores por modelo). Si el perfil trae varios colores se cargan sus líneas; si es de un solo color, se puede agregar otro color igualmente. Cada modelo muestra una **miniatura de su imagen** como referencia visual mientras se eligen los colores.
   4. **Resumen**: revisa los modelos, cantidades y colores antes de calcular.
 - Al agregar o quitar colores, los gramos del modelo se reparten automáticamente entre los colores elegidos y se mantiene el total de gramos del perfil. El equipo puede afinar ese reparto al revisar la solicitud.
 - El cliente elige **filamento/material** de la lista que el taller haya marcado como visible. El portal no elige empaques, post-procesos ni impresora.

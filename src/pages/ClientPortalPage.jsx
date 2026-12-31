@@ -8,6 +8,7 @@ import {
   Clock,
   Copy,
   ExternalLink,
+  Image as ImageIcon,
   Link2,
   MessageCircle,
   Minus,
@@ -436,6 +437,7 @@ export default function ClientPortalPage() {
         id: makePortalId('model'),
         url: data.url || cleanUrl,
         title: data.title || 'Modelo sin título',
+        coverUrl: safeExternalUrl(data.coverUrl || preferred.cover || ''),
         profiles: data.profiles,
         selectedProfileId: preferred.id,
         quantity: 1,
@@ -977,18 +979,35 @@ export default function ClientPortalPage() {
                 <div className="client-material-list">
                   {models.map((model, index) => {
                     const profile = selectedProfile(model);
+                    const coverUrl = safeExternalUrl(profile?.cover || model.coverUrl || '');
                     return (
                       <article className="client-material-entry" key={model.id}>
                         <div className="client-material-entry-head">
-                          <div>
-                            <span className="client-step-kicker">
-                              Modelo {index + 1} de {models.length}
+                          <div className="client-material-entry-identity">
+                            <span className="client-material-entry-cover">
+                              <ImageIcon size={22} aria-hidden="true" />
+                              {coverUrl ? (
+                                <img
+                                  src={coverUrl}
+                                  alt={`Miniatura de ${model.title}`}
+                                  loading="lazy"
+                                  referrerPolicy="no-referrer"
+                                  onError={(event) => {
+                                    event.currentTarget.style.display = 'none';
+                                  }}
+                                />
+                              ) : null}
                             </span>
-                            <h3>{model.title}</h3>
-                            <p>
-                              {model.quantity} {model.quantity === 1 ? 'unidad' : 'unidades'} ·{' '}
-                              {modelGramsForUnit(model).toFixed(1)} g/u · {formatDuration(profile?.seconds || 0)}
-                            </p>
+                            <div className="client-material-entry-title">
+                              <span className="client-step-kicker">
+                                Modelo {index + 1} de {models.length}
+                              </span>
+                              <h3>{model.title}</h3>
+                              <p>
+                                {model.quantity} {model.quantity === 1 ? 'unidad' : 'unidades'} ·{' '}
+                                {modelGramsForUnit(model).toFixed(1)} g/u · {formatDuration(profile?.seconds || 0)}
+                              </p>
+                            </div>
                           </div>
                           <span className="client-material-count">
                             {model.lines.length} {model.lines.length === 1 ? 'color' : 'colores'}
