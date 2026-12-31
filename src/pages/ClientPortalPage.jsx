@@ -31,25 +31,35 @@ function normalType(value = '') {
   return String(value || '').trim().toUpperCase();
 }
 
-function profileSummary(profile) {
-  if (!profile) return '';
-  return `${profile.title || 'Perfil de impresión'} · ${Number(profile.grams || 0).toFixed(1)} g · ${formatDuration(profile.seconds)}`;
+function materialLabel(name = '', type = '') {
+  const cleanName = String(name || '').trim();
+  const cleanType = String(type || '').trim();
+  if (!cleanName) return cleanType || 'Material';
+  if (!cleanType || cleanName.toUpperCase() === cleanType.toUpperCase()) return cleanName;
+  return `${cleanName} · ${cleanType}`;
+}
+
+function materialMessageLabel(name = '', type = '') {
+  const cleanName = String(name || '').trim();
+  const cleanType = String(type || '').trim();
+  if (!cleanType || cleanName.toUpperCase() === cleanType.toUpperCase()) return cleanName || cleanType || 'Material';
+  return cleanName ? `${cleanName} (${cleanType})` : cleanType;
 }
 
 function trackingAddress(token) {
   return `${window.location.origin}/cliente/estado/${token}`;
 }
 
-function buildClientWhatsapp(result, form, trackingUrl) {
+function buildClientWhatsapp(result, form, trackingUrl, vesLabel = 'Bs.') {
   const currencyLine = result.ves_rate > 0
-    ? ` (aprox. ${formatVes(result.estimated_total_ves, 'Bs.')})`
+    ? ` (aprox. ${formatVes(result.estimated_total_ves, vesLabel)})`
     : '';
   return [
     `Hola, soy ${form.name.trim()}.`,
     `Quiero cotizar este modelo de ${result.business_name || 'impresión 3D'}:`,
     `*${result.model_title || 'Modelo sin título'}*`,
     `Enlace: ${form.url.trim()}`,
-    `Material: ${result.material_name || result.material_type} (${result.material_type || 'filamento'})`,
+    `Material: ${materialMessageLabel(result.material_name, result.material_type)}`,
     `Cantidad: ${result.quantity}`,
     `Precio base estimado: ${formatMoney(result.estimated_total, result.currency)}${currencyLine}`,
     `Referencia: *${result.reference}*`,
@@ -271,7 +281,7 @@ export default function ClientPortalPage() {
   if (result) {
     const waNumber = whatsappPhone(result.whatsapp || config?.business?.whatsapp || '');
     const trackingUrl = trackingAddress(result.public_token);
-    const message = buildClientWhatsapp(result, form, trackingUrl);
+    const message = buildClientWhatsapp(result, form, trackingUrl, config?.vesLabel);
     const waHref = `https://wa.me/${waNumber}?text=${encodeURIComponent(message)}`;
     const showVes = config?.showVes !== false && Number(result.ves_rate) > 0;
     return (
@@ -317,7 +327,7 @@ export default function ClientPortalPage() {
                 <dt>Material</dt>
                 <dd>
                   <span className="client-color-dot" style={{ background: result.material_color || '#AAFF01' }} />
-                  {result.material_name} · {result.material_type}
+                  {materialLabel(result.material_name, result.material_type)}
                 </dd>
               </div>
               <div>

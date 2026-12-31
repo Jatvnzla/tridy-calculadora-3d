@@ -12,6 +12,7 @@ import {
 import { useApp } from '../context/AppProvider.jsx';
 import { Badge, Button, ConfirmDialog, IconButton, Modal, Segmented } from '../components/ui.jsx';
 import { formatMoney, getPrinterHourlyRates } from '../js/calculator.js';
+import { getCurrencyMeta } from '../js/currency.js';
 
 const FILAMENT_TYPES = ['PLA', 'PLA+', 'PETG', 'ABS', 'ASA', 'TPU', 'PLA-CF', 'PETG-CF', 'PA', 'PC', 'Resina'];
 
@@ -36,6 +37,7 @@ export default function CatalogPage() {
   } = useApp();
   const [tab, setTab] = useState('filamentos');
   const money = (value) => formatMoney(value, brand.workingCurrency || 'EUR');
+  const currencySymbol = getCurrencyMeta(brand.workingCurrency || 'EUR').symbol;
   const [filamentModal, setFilamentModal] = useState({ open: false, form: EMPTY_FILAMENT });
   const [printerModal, setPrinterModal] = useState({ open: false, form: EMPTY_PRINTER });
   const [saving, setSaving] = useState(false);
@@ -342,7 +344,7 @@ export default function CatalogPage() {
           <label className="field">
             <span className="field-label">Precio por kg</span>
             <span className="input-prefix-wrap">
-              <span className="input-prefix">€</span>
+              <span className="input-prefix">{currencySymbol}</span>
               <input
                 className="input"
                 type="number"
@@ -437,7 +439,7 @@ export default function CatalogPage() {
           <label className="field">
             <span className="field-label">Precio del equipo</span>
             <span className="input-prefix-wrap">
-              <span className="input-prefix">€</span>
+              <span className="input-prefix">{currencySymbol}</span>
               <input
                 className="input"
                 type="number"
@@ -478,7 +480,7 @@ export default function CatalogPage() {
                   setPrinterModal((prev) => ({ ...prev, form: { ...prev.form, maintenancePerHour: e.target.value } }))
                 }
               />
-              <span className="input-suffix">€/h</span>
+              <span className="input-suffix">{currencySymbol}/h</span>
             </span>
           </label>
           <div className="form-preview-box form-span-2">

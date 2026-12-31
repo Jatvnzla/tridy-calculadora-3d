@@ -182,6 +182,18 @@ function quoteRow(quote, now) {
   if (quote.currency) row.currency = quote.currency;
   if (quote.rateSource) row.rate_source = quote.rateSource;
   if (quote.initialRate !== undefined && quote.initialRate !== null) row.initial_rate = Math.max(0, Number(quote.initialRate) || 0);
+  if ('lockedRate' in quote) {
+    row.locked_rate =
+      quote.lockedRate === null || quote.lockedRate === '' ? null : Math.max(0, Number(quote.lockedRate) || 0) || null;
+  }
+  if ('lockedRateSource' in quote) row.locked_rate_source = quote.lockedRateSource || null;
+  if ('lockedRateAt' in quote) row.locked_rate_at = quote.lockedRateAt || null;
+  if ('lockedTotalVes' in quote) {
+    row.locked_total_ves =
+      quote.lockedTotalVes === null || quote.lockedTotalVes === ''
+        ? null
+        : Math.max(0, Number(quote.lockedTotalVes) || 0);
+  }
   return row;
 }
 

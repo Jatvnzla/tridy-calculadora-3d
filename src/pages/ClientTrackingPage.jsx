@@ -17,7 +17,7 @@ import { formatDateTime } from '../lib/format.js';
 import { formatMoney, formatVes } from '../js/calculator.js';
 import { useApp } from '../context/AppProvider.jsx';
 import { fetchPortalConfig, fetchPublicRequest } from '../lib/publicPortal.js';
-import { whatsappPhone } from '../lib/browser.js';
+import { copyToClipboard, whatsappPhone } from '../lib/browser.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -44,6 +44,14 @@ const STATUS_META = {
     text: 'Escríbenos por WhatsApp si quieres revisar el motivo o cotizar otro modelo.',
   },
 };
+
+function materialLabel(name = '', type = '') {
+  const cleanName = String(name || '').trim();
+  const cleanType = String(type || '').trim();
+  if (!cleanName) return cleanType || 'Material';
+  if (!cleanType || cleanName.toUpperCase() === cleanType.toUpperCase()) return cleanName;
+  return `${cleanName} · ${cleanType}`;
+}
 
 function buildTrackingMessage(request) {
   const statusLine =
@@ -200,7 +208,7 @@ export default function ClientTrackingPage({ token = '' }) {
                   <dt>Material</dt>
                   <dd>
                     <span className="client-color-dot" style={{ background: request.material_color || '#AAFF01' }} />
-                    {request.material_name} · {request.material_type}
+                    {materialLabel(request.material_name, request.material_type)}
                   </dd>
                 </div>
                 <div>
@@ -271,7 +279,7 @@ export default function ClientTrackingPage({ token = '' }) {
             type="button"
             className="client-text-button"
             onClick={async () => {
-              const ok = await copyTrackingLink(window.location.href);
+              const ok = await copyToClipboard(window.location.href);
               pushToast(ok ? 'Enlace de seguimiento copiado' : 'No se pudo copiar el enlace', ok ? 'success' : 'error');
             }}
           >
@@ -281,13 +289,4 @@ export default function ClientTrackingPage({ token = '' }) {
       </div>
     </ClientShell>
   );
-}
-
-async function copyTrackingLink(value) {
-  try {
-    await navigator.clipboard.writeText(value);
-    return true;
-  } catch {
-    return false;
-  }
 }

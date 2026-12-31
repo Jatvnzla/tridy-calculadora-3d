@@ -185,6 +185,7 @@ as $$
     'vesLabel', coalesce(brand->>'vesLabel', 'Bs.'),
     'vesRate', coalesce((brand->>'vesRate')::numeric, 0),
     'showVes', coalesce((brand->>'showVes')::boolean, true),
+    'accentId', coalesce(nullif(brand->>'accentId', ''), 'tridy'),
     'disclaimer', coalesce(nullif(brand->>'publicDisclaimer', ''), 'Precio base estimado. Puede subir o bajar según la revisión del modelo y el acuerdo con el responsable de ventas.'),
     'materials', coalesce((
       select jsonb_agg(

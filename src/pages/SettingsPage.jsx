@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  Boxes,
   Check,
   CircleDollarSign,
   ImagePlus,
@@ -14,6 +15,7 @@ import {
   Pencil,
   Trash2,
   Package,
+  Printer,
 } from 'lucide-react';
 import { useApp } from '../context/AppProvider.jsx';
 import { Button, IconButton } from '../components/ui.jsx';
@@ -23,6 +25,7 @@ import { convertCatalogAmounts } from '../lib/data.js';
 import { formatMoney } from '../js/calculator.js';
 import { formatRateTime } from '../lib/format.js';
 import { resizeImageToDataUrl } from '../lib/images.js';
+import { applyAccentTheme } from '../lib/theme.js';
 import defaultLogoUrl from '../assets/logo.webp';
 
 const SOURCE_LABELS = { manual: 'Manual', eur_bcv: 'Euro BCV', usd_bcv: 'Dólar BCV', usd_binance: 'Dólar Binance' };
@@ -44,6 +47,8 @@ export default function SettingsPage() {
     serviceOptions,
     upsertServiceOption,
     removeServiceOption,
+    filaments,
+    printers,
     signOut,
     pushToast,
   } = useApp();
@@ -58,6 +63,12 @@ export default function SettingsPage() {
   useEffect(() => {
     if (!dirty) setForm({ ...brand });
   }, [brand, dirty]);
+
+  // Vista previa del acento mientras se edita; al descartar o salir vuelve al guardado.
+  useEffect(() => {
+    applyAccentTheme(form.accentId);
+    return () => applyAccentTheme(brand.accentId);
+  }, [form.accentId, brand.accentId]);
 
   function setField(key, value) {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -223,13 +234,21 @@ export default function SettingsPage() {
     }
     setServiceSaving(true);
     try {
+      const existing = serviceForm.id ? serviceOptions.find((option) => option.id === serviceForm.id) : null;
+      const nextOrder =
+        Math.max(
+          0,
+          ...serviceOptions
+            .filter((option) => option.kind === serviceForm.kind)
+            .map((option) => Number(option.sortOrder) || 0)
+        ) + 10;
       await upsertServiceOption({
         id: serviceForm.id || undefined,
         kind: serviceForm.kind,
         name: serviceForm.name,
         cost: Math.max(0, num(serviceForm.cost, 0)),
         active: serviceForm.active !== false,
-        sortOrder: serviceForm.id ? undefined : 100,
+        sortOrder: existing ? existing.sortOrder : nextOrder,
       });
       pushToast(serviceForm.id ? 'Opción actualizada' : 'Opción agregada');
       setServiceForm({ id: '', kind: serviceForm.kind, name: '', cost: '', active: true });
@@ -508,8 +527,11 @@ export default function SettingsPage() {
                 <SlidersHorizontal size={19} aria-hidden="true" />
               </span>
               <div>
-                <h2>Valores por defecto</h2>
-                <p>Se cargan al crear un producto nuevo. Los pedidos existentes conservan su cálculo.</p>
+                <h2>Costos del taller</h2>
+                <p>
+                  Se aplican a los productos nuevos y cada vez que editas un producto. Los pedidos ya guardados conservan
+                  su cálculo.
+                </p>
               </div>
             </div>
           </header>
@@ -536,21 +558,21 @@ export default function SettingsPage() {
               </span>
             </label>
             <label className="field">
-              <span className="field-label">Ganancia inicial</span>
+              <span className="field-label">Ganancia base</span>
               <span className="input-suffix-wrap">
                 <input className="input" type="number" min="0" step="5" value={form.defaultMarkupPct} onChange={(e) => setNumField('defaultMarkupPct', e.target.value)} />
                 <span className="input-suffix">%</span>
               </span>
             </label>
             <label className="field">
-              <span className="field-label">Modo inicial</span>
+              <span className="field-label">Modo de ganancia</span>
               <select className="select" value={form.defaultPricingMode || 'markup'} onChange={(e) => setField('defaultPricingMode', e.target.value)}>
                 <option value="markup">Markup sobre costo</option>
                 <option value="margin">Margen sobre venta</option>
               </select>
             </label>
             <label className="field">
-              <span className="field-label">Redondeo inicial</span>
+              <span className="field-label">Redondeo</span>
               <select className="select" value={form.defaultRounding || '0.5'} onChange={(e) => setField('defaultRounding', e.target.value)}>
                 <option value="none">Exacto</option>
                 <option value="0.5">{currencyMeta.symbol}0.50</option>
@@ -566,14 +588,14 @@ export default function SettingsPage() {
               </span>
             </label>
             <label className="field">
-              <span className="field-label">Purga por defecto</span>
+              <span className="field-label">Purga / soportes</span>
               <span className="input-suffix-wrap">
                 <input className="input" type="number" min="0" step="0.5" value={form.defaultPurgeGrams} onChange={(e) => setNumField('defaultPurgeGrams', e.target.value)} />
                 <span className="input-suffix">g</span>
               </span>
             </label>
             <label className="field">
-              <span className="field-label">Preparación por defecto</span>
+              <span className="field-label">Tiempo activo</span>
               <span className="input-suffix-wrap">
                 <input className="input" type="number" min="0" step="5" value={form.defaultPrepMinutes} onChange={(e) => setNumField('defaultPrepMinutes', e.target.value)} />
                 <span className="input-suffix">min</span>
@@ -655,7 +677,10 @@ export default function SettingsPage() {
                       <div key={opt.id} className="service-row">
                         <span>
                           <strong>{opt.name}</strong>
-                          <small>{formatMoney(opt.cost, workingCurrency)}</small>
+                          <small>
+                            {opt.active === false ? 'No disponible · ' : ''}
+                            {formatMoney(opt.cost, workingCurrency)}
+                          </small>
                         </span>
                         <div>
                           <IconButton label={`Editar ${opt.name}`} onClick={() => setServiceForm({ id: opt.id, kind: opt.kind, name: opt.name, cost: opt.cost, active: opt.active })}>
@@ -682,6 +707,15 @@ export default function SettingsPage() {
               <span className="input-prefix">{currencyMeta.symbol}</span>
               <input className="input" type="number" min="0" step="0.01" placeholder="Costo" value={serviceForm.cost} onChange={(e) => setServiceForm((prev) => ({ ...prev, cost: e.target.value }))} aria-label="Costo de la opción" />
             </span>
+            <label className="checkbox-field service-active-field" htmlFor="service-active">
+              <input
+                id="service-active"
+                type="checkbox"
+                checked={serviceForm.active !== false}
+                onChange={(e) => setServiceForm((prev) => ({ ...prev, active: e.target.checked }))}
+              />
+              <span>Disponible al cotizar</span>
+            </label>
             <Button type="submit" variant="primary" size="sm" icon={Plus} loading={serviceSaving}>
               {serviceForm.id ? 'Guardar' : 'Agregar'}
             </Button>
@@ -691,6 +725,58 @@ export default function SettingsPage() {
               </Button>
             ) : null}
           </form>
+        </section>
+
+        <section className="card settings-card">
+          <header className="card-head card-head-compact">
+            <div className="settings-head">
+              <span className="settings-icon">
+                <Boxes size={19} aria-hidden="true" />
+              </span>
+              <div>
+                <h2>Impresoras y filamentos</h2>
+                <p>
+                  El catálogo con el que se calculan las cotizaciones. Los filamentos marcados como visibles son los que
+                  puede elegir un cliente en el portal.
+                </p>
+              </div>
+            </div>
+          </header>
+          <div className="settings-catalog-summary">
+            <div className="settings-catalog-stat">
+              <span>
+                <Printer size={16} aria-hidden="true" />
+              </span>
+              <strong>{printers.length}</strong>
+              <small>{printers.length === 1 ? 'Impresora' : 'Impresoras'}</small>
+            </div>
+            <div className="settings-catalog-stat">
+              <span>
+                <Boxes size={16} aria-hidden="true" />
+              </span>
+              <strong>{filaments.length}</strong>
+              <small>{filaments.length === 1 ? 'Filamento' : 'Filamentos'}</small>
+            </div>
+            <div className="settings-catalog-stat">
+              <span className="is-public">
+                <Check size={16} aria-hidden="true" />
+              </span>
+              <strong>{filaments.filter((filament) => filament.publicVisible !== false).length}</strong>
+              <small>Visibles en el portal</small>
+            </div>
+            <a
+              className="btn btn-secondary btn-sm"
+              href="#/catalogo"
+              onClick={(event) => {
+                if (dirty && !window.confirm('Tienes cambios sin guardar en Ajustes. ¿Quieres salir sin guardarlos?')) {
+                  event.preventDefault();
+                }
+              }}
+            >
+              <Boxes size={16} aria-hidden="true" />
+              <span>Administrar catálogo</span>
+            </a>
+          </div>
         </section>
 
         <section className="card settings-card account-card">

@@ -16,6 +16,7 @@ import {
   deleteServiceOption,
 } from '../lib/data.js';
 import { fetchPublicQuoteRequests } from '../lib/services.js';
+import { applyAccentTheme } from '../lib/theme.js';
 
 const AppContext = createContext(null);
 
@@ -59,6 +60,10 @@ export function AppProvider({ children }) {
   const ratesBusyRef = useRef(false);
 
   workspaceRef.current = workspace;
+
+  useEffect(() => {
+    applyAccentTheme(workspace.brand?.accentId);
+  }, [workspace.brand?.accentId]);
 
   useEffect(
     () => () => {

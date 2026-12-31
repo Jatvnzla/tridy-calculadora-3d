@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
   ChevronDown,
   ClipboardPaste,
@@ -19,6 +20,7 @@ import { useApp } from '../context/AppProvider.jsx';
 import { Button, IconButton, Modal, Segmented } from '../components/ui.jsx';
 import { calculateCost, formatDuration, formatMoney, getPrinterHourlyRates } from '../js/calculator.js';
 import { buildItemRecord, createDefaultItemConfig, applyProfileToConfig, uid } from '../js/itemHelpers.js';
+import { getCurrencyMeta } from '../js/currency.js';
 import { parsePastedText, parseThreeMfFile } from '../js/smartParser.js';
 import { safeExternalUrl } from '../lib/browser.js';
 
@@ -27,16 +29,14 @@ function toNum(v, fallback = 0) {
   return Number.isFinite(n) ? n : fallback;
 }
 
-const PROFIT_PRESETS = [
-  { label: 'Costo', pct: 0 },
-  { label: '30%', pct: 30 },
-  { label: '60%', pct: 60 },
-  { label: '100%', pct: 100 },
-  { label: '×3', markupPct: 200, marginPct: 67 },
-];
+function parsePriceOverride(value) {
+  if (value === '' || value === null || value === undefined) return null;
+  const n = Number(String(value).replace(',', '.'));
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : null;
+}
 
 export default function ItemEditor({ open, item, defaultName = 'Producto', onClose, onSave }) {
-  const { brand, filaments, printers, pushToast } = useApp();
+  const { brand, filaments, printers, serviceOptions, pushToast } = useApp();
   const money = (value) => formatMoney(value, brand.workingCurrency || 'EUR');
   const [name, setName] = useState('');
   const [quantity, setQuantity] = useState(1);
@@ -50,21 +50,77 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
   const [importStatus, setImportStatus] = useState(null);
   const [extractedModel, setExtractedModel] = useState(null);
   const [isExtracting, setIsExtracting] = useState(false);
+  const [packageIds, setPackageIds] = useState([]);
+  const [postProcessIds, setPostProcessIds] = useState([]);
+  const [legacyExtrasCost, setLegacyExtrasCost] = useState(0);
+  const [priceOverride, setPriceOverride] = useState('');
   const fileInputRef = useRef(null);
+
+  const packageOptions = useMemo(
+    () => serviceOptions.filter((option) => option.kind === 'empaque' && option.active !== false),
+    [serviceOptions]
+  );
+  const postProcessOptions = useMemo(
+    () => serviceOptions.filter((option) => option.kind === 'postproceso' && option.active !== false),
+    [serviceOptions]
+  );
 
   useEffect(() => {
     if (!open) return;
     const defaults = createDefaultItemConfig({ brand, printers, filaments });
     if (item) {
+      const serviceFieldsPresent =
+        Array.isArray(item.config?.packageOptionIds) || Array.isArray(item.config?.postProcessOptionIds);
+      const initialPackages = (Array.isArray(item.config?.packageOptionIds) ? item.config.packageOptionIds : []).filter(
+        (id) => packageOptions.some((option) => option.id === id)
+      );
+      const initialPostProcesses = (
+        Array.isArray(item.config?.postProcessOptionIds) ? item.config.postProcessOptionIds : []
+      ).filter((id) => postProcessOptions.some((option) => option.id === id));
+      const legacyCost = serviceFieldsPresent
+        ? Math.max(0, Number(item.config?.legacyExtrasCost) || 0)
+        : Math.max(0, Number(item.config?.extrasCost) || 0) + Math.max(0, Number(item.config?.flatPostProcess) || 0);
+      const sourceLines =
+        Array.isArray(item.config?.filaments) && item.config.filaments.length
+          ? item.config.filaments
+          : defaults.filaments;
+      const syncedLines = sourceLines.map((line) => {
+        const spool = filaments.find((filament) => filament.id === line.filamentId);
+        return {
+          ...line,
+          label: spool?.name || line.label || 'Material',
+          color: line.color || spool?.color || '#10B981',
+          grams: Math.max(0, Number(line.grams) || 0),
+          pricePerKg: Math.max(0, Number(spool?.pricePerKg ?? line.pricePerKg ?? 0)),
+        };
+      });
       setConfig({
         ...defaults,
         ...item.config,
-        filaments: Array.isArray(item.config?.filaments) && item.config.filaments.length ? item.config.filaments : defaults.filaments,
-        electricityRate: brand.defaultElectricityRate,
-        laborRate: brand.defaultLaborRate,
+        filaments: syncedLines,
+        // Los costos del taller y la ganancia base viven en Ajustes. Al editar
+        // un producto se aplican los valores vigentes, no los del snapshot anterior.
+        electricityRate: Number(brand.defaultElectricityRate ?? defaults.electricityRate),
+        laborRate: Number(brand.defaultLaborRate ?? defaults.laborRate),
+        prepMinutes: Number(brand.defaultPrepMinutes ?? defaults.prepMinutes),
+        failurePct: Number(brand.defaultFailurePct ?? defaults.failurePct),
+        pricingMode: brand.defaultPricingMode === 'margin' ? 'margin' : 'markup',
+        profitPct: Number(brand.defaultMarkupPct ?? defaults.profitPct),
+        rounding: brand.defaultRounding || defaults.rounding,
+        minPrice: Number(brand.defaultMinPrice ?? defaults.minPrice),
+        purgeGrams: Number(brand.defaultPurgeGrams ?? defaults.purgeGrams),
+        packageOptionIds: initialPackages,
+        postProcessOptionIds: initialPostProcesses,
+        legacyExtrasCost: legacyCost,
         modelName: item.name || item.config?.modelName || '',
         discountPct: 0,
       });
+      setPackageIds(initialPackages);
+      setPostProcessIds(initialPostProcesses);
+      setLegacyExtrasCost(legacyCost);
+      setPriceOverride(
+        item.priceOverride !== null && item.priceOverride !== undefined ? String(item.priceOverride) : ''
+      );
       setName(item.name || '');
       setQuantity(item.quantity || 1);
       setShowAdvanced(false);
@@ -72,6 +128,10 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
       setShowImport(false);
     } else {
       setConfig(defaults);
+      setPackageIds([]);
+      setPostProcessIds([]);
+      setLegacyExtrasCost(0);
+      setPriceOverride('');
       setName('');
       setQuantity(1);
       setShowAdvanced(false);
@@ -88,10 +148,51 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, item?.id]);
 
-  const calc = useMemo(
-    () => calculateCost({ ...config, quantity, discountPct: 0 }, printers, brand),
-    [config, quantity, printers, brand]
+  const packageOptionTotal = useMemo(
+    () => packageOptions.reduce((sum, option) => (packageIds.includes(option.id) ? sum + (Number(option.cost) || 0) : sum), 0),
+    [packageOptions, packageIds]
   );
+  const postProcessTotal = useMemo(
+    () =>
+      postProcessOptions.reduce(
+        (sum, option) => (postProcessIds.includes(option.id) ? sum + (Number(option.cost) || 0) : sum),
+        0
+      ),
+    [postProcessOptions, postProcessIds]
+  );
+  const effectiveConfig = useMemo(
+    () => ({
+      ...config,
+      packageOptionIds: packageIds,
+      postProcessOptionIds: postProcessIds,
+      legacyExtrasCost,
+      extrasCost: packageOptionTotal + legacyExtrasCost,
+      flatPostProcess: postProcessTotal,
+    }),
+    [config, packageIds, postProcessIds, legacyExtrasCost, packageOptionTotal, postProcessTotal]
+  );
+  const calc = useMemo(
+    () => calculateCost({ ...effectiveConfig, quantity, discountPct: 0 }, printers, brand),
+    [effectiveConfig, quantity, printers, brand]
+  );
+  const overrideValue = parsePriceOverride(priceOverride);
+  const finalCalc = useMemo(() => {
+    if (overrideValue === null || !calc.isReady) return calc;
+    const unitFinalPrice = Math.round(overrideValue * 100) / 100;
+    const totalFinalPrice = Math.round(unitFinalPrice * calc.qty * 100) / 100;
+    const unitProfit = unitFinalPrice - calc.unitBaseCost;
+    const totalProfit = totalFinalPrice - calc.totalBaseCost;
+    return {
+      ...calc,
+      unitFinalPrice,
+      totalFinalPrice,
+      unitProfit,
+      totalProfit,
+      effectiveMarginPct: totalFinalPrice > 0 ? (totalProfit / totalFinalPrice) * 100 : 0,
+      effectiveMarkupPct: calc.totalBaseCost > 0 ? (totalProfit / calc.totalBaseCost) * 100 : 0,
+    };
+  }, [calc, overrideValue]);
+  const priceOverrideInvalid = priceOverride.trim() !== '' && overrideValue === null;
   const selectedPrinter = printers.find((p) => p.id === config.printerId) || printers[0] || null;
   const hourly = getPrinterHourlyRates(selectedPrinter, brand.defaultElectricityRate);
   const displayName = (name || defaultName || 'Producto').trim();
@@ -325,6 +426,10 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
     });
   }
 
+  function toggleServiceOption(id, setter) {
+    setter((prev) => (prev.includes(id) ? prev.filter((value) => value !== id) : [...prev, id]));
+  }
+
   function handleSave() {
     if (!Number.isFinite(Number(quantity)) || Number(quantity) < 1) return;
     if (!calc.isReady) return;
@@ -333,38 +438,35 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
       id: item?.id,
       name: finalName,
       quantity,
-      config: { ...config, modelName: finalName },
+      config: { ...effectiveConfig, modelName: finalName },
       printers,
       brand,
+      priceOverride: overrideValue,
     });
     onSave(record);
     pushToast(item ? 'Producto actualizado' : 'Producto agregado a la cotización');
     onClose();
   }
 
-  const marginMode = config.pricingMode === 'margin';
-  const sliderMax = marginMode ? 85 : 250;
-  const numberMax = marginMode ? 95 : 500;
-
   const footer = (
     <div className="item-editor-footer">
       <div className="item-live-summary">
         <div>
           <small>Costo / u.</small>
-          <strong>{money(calc.unitBaseCost)}</strong>
+          <strong>{money(finalCalc.unitBaseCost)}</strong>
         </div>
         <div>
-          <small>Precio / u.</small>
-          <strong className="accent-text">{money(calc.unitFinalPrice)}</strong>
+          <small>{overrideValue !== null ? 'Precio manual / u.' : 'Precio / u.'}</small>
+          <strong className="accent-text">{money(finalCalc.unitFinalPrice)}</strong>
         </div>
         <div>
-          <small>Total ×{calc.qty}</small>
-          <strong>{money(calc.totalFinalPrice)}</strong>
+          <small>Total ×{finalCalc.qty}</small>
+          <strong>{money(finalCalc.totalFinalPrice)}</strong>
         </div>
         <div className="hide-xs">
           <small>Ganancia</small>
           <strong className="green-text">
-            {money(calc.totalProfit)} · {calc.effectiveMarginPct.toFixed(0)}%
+            {money(finalCalc.totalProfit)} · {finalCalc.effectiveMarginPct.toFixed(0)}%
           </strong>
         </div>
       </div>
@@ -375,8 +477,8 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
         <Button
           variant="primary"
           onClick={handleSave}
-          disabled={!showProduct || !calc.isReady}
-          title={!calc.isReady ? readinessMessage : undefined}
+          disabled={!showProduct || !calc.isReady || priceOverrideInvalid}
+          title={priceOverrideInvalid ? 'El precio manual no es válido.' : !calc.isReady ? readinessMessage : undefined}
         >
           {item ? 'Guardar cambios' : 'Agregar a la cotización'}
         </Button>
@@ -603,10 +705,10 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
               </label>
               <div className={`quick-price-box ${calc.isReady ? '' : 'is-pending'}`}>
                 <small>Precio de venta por unidad</small>
-                <strong>{money(calc.unitFinalPrice)}</strong>
+                <strong>{money(finalCalc.unitFinalPrice)}</strong>
                 <span>
                   {calc.isReady
-                    ? `Total ${money(calc.totalFinalPrice)} · ganancia ${calc.effectiveMarginPct.toFixed(0)}%`
+                    ? `Total ${money(finalCalc.totalFinalPrice)} · ganancia ${finalCalc.effectiveMarginPct.toFixed(0)}%`
                     : 'Esperando datos para calcular'}
                 </span>
               </div>
@@ -634,7 +736,7 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
                 </span>
                 <span>
                   <strong>Ajustes avanzados</strong>
-                  <small>Nombre, tiempo, material, costos y precio · opcional</small>
+                  <small>Nombre, tiempo, material, impresora, extras y precio · opcional</small>
                 </span>
               </span>
               <ChevronDown size={19} className="accordion-chevron" aria-hidden="true" />
@@ -701,18 +803,7 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
                         />
                         <span>g</span>
                       </label>
-                      <label className="mini-input">
-                        <input
-                          className="input"
-                          type="number"
-                          min="0"
-                          step="0.5"
-                          value={line.pricePerKg}
-                          onChange={(e) => updateFilament(idx, { pricePerKg: toNum(e.target.value, 0) })}
-                          aria-label={`Precio por kg de la línea ${idx + 1}`}
-                        />
-                        <span>€/kg</span>
-                      </label>
+                      <span className="filament-line-rate">{money(line.pricePerKg)}/kg</span>
                       <IconButton
                         label="Quitar filamento"
                         variant="danger"
@@ -782,129 +873,154 @@ export default function ItemEditor({ open, item, defaultName = 'Producto', onClo
 
                 <div className="form-divider" />
 
-                <div className="form-grid form-grid-3">
-                  <label className="field">
-                    <span className="field-label">Purga / soportes</span>
-                    <span className="input-suffix-wrap">
-                      <input className="input" type="number" min="0" step="0.5" value={config.purgeGrams} onChange={(e) => updateConfig({ purgeGrams: Math.max(0, toNum(e.target.value, 0)) })} />
-                      <span className="input-suffix">g</span>
-                    </span>
-                  </label>
-                  <label className="field">
-                    <span className="field-label">Tu tiempo activo</span>
-                    <span className="input-suffix-wrap">
-                      <input className="input" type="number" min="0" step="5" value={config.prepMinutes} onChange={(e) => updateConfig({ prepMinutes: Math.max(0, toNum(e.target.value, 0)) })} />
-                      <span className="input-suffix">min</span>
-                    </span>
-                  </label>
-                  <label className="field">
-                    <span className="field-label">Post-proceso fijo</span>
-                    <span className="input-prefix-wrap">
-                      <span className="input-prefix">€</span>
-                      <input className="input" type="number" min="0" step="0.25" value={config.flatPostProcess} onChange={(e) => updateConfig({ flatPostProcess: Math.max(0, toNum(e.target.value, 0)) })} />
-                    </span>
-                  </label>
-                  <label className="field">
-                    <span className="field-label">Empaque / hardware</span>
-                    <span className="input-prefix-wrap">
-                      <span className="input-prefix">€</span>
-                      <input className="input" type="number" min="0" step="0.25" value={config.extrasCost} onChange={(e) => updateConfig({ extrasCost: Math.max(0, toNum(e.target.value, 0)) })} />
-                    </span>
-                  </label>
-                  <label className="field">
-                    <span className="field-label">Reserva por fallo</span>
-                    <span className="input-suffix-wrap">
-                      <input className="input" type="number" min="0" max="80" step="1" value={config.failurePct} onChange={(e) => updateConfig({ failurePct: Math.max(0, toNum(e.target.value, 0)) })} />
-                      <span className="input-suffix">%</span>
-                    </span>
-                  </label>
-                  <label className="field">
-                    <span className="field-label">Redondeo</span>
-                    <select className="select" value={config.rounding} onChange={(e) => updateConfig({ rounding: e.target.value })}>
-                      <option value="none">Exacto (€0.01)</option>
-                      <option value="0.5">Múltiplo de €0.50</option>
-                      <option value="1">Euro entero</option>
-                      <option value="5">Múltiplo de €5</option>
-                    </select>
-                  </label>
-                  <label className="field form-span-2">
-                    <span className="field-label">Detalle incluido (visible en la cotización)</span>
-                    <input className="input" type="text" placeholder="Ej. Incluye imanes, argolla y caja de regalo" value={config.extrasNote} onChange={(e) => updateConfig({ extrasNote: e.target.value })} />
-                  </label>
-                  <label className="field">
-                    <span className="field-label">Precio mínimo / u.</span>
-                    <span className="input-prefix-wrap">
-                      <span className="input-prefix">€</span>
-                      <input className="input" type="number" min="0" step="0.5" value={config.minPrice} onChange={(e) => updateConfig({ minPrice: Math.max(0, toNum(e.target.value, 0)) })} />
-                    </span>
-                  </label>
+                <div className="service-selector">
+                  <div className="service-selector-head">
+                    <div>
+                      <h4>Empaques y acabados</h4>
+                      <p>Elige opciones de la lista de Ajustes. Su costo se suma automáticamente al producto.</p>
+                    </div>
+                  </div>
+
+                  <div className="service-pick-group">
+                    <div className="service-pick-group-head">
+                      <span className="field-label">Empaques / extras</span>
+                      <small>{packageOptionTotal > 0 ? `+${money(packageOptionTotal)}` : 'Opcional'}</small>
+                    </div>
+                    {packageOptions.length ? (
+                      <div className="service-pick-grid" role="group" aria-label="Empaques y extras">
+                        {packageOptions.map((option) => {
+                          const selected = packageIds.includes(option.id);
+                          return (
+                            <button
+                              key={option.id}
+                              type="button"
+                              className={`service-pick ${selected ? 'active' : ''}`}
+                              aria-pressed={selected}
+                              onClick={() => toggleServiceOption(option.id, setPackageIds)}
+                            >
+                              <span className="service-pick-check" aria-hidden="true">
+                                {selected ? <Check size={13} /> : null}
+                              </span>
+                              <span className="service-pick-copy">
+                                <strong>{option.name}</strong>
+                                <small>{money(option.cost)}</small>
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="service-pick-empty">No hay empaques configurados. Añádelos en Ajustes → Empaques y post-procesos.</p>
+                    )}
+                  </div>
+
+                  <div className="service-pick-group">
+                    <div className="service-pick-group-head">
+                      <span className="field-label">Post-procesos / acabados</span>
+                      <small>{postProcessTotal > 0 ? `+${money(postProcessTotal)}` : 'Opcional'}</small>
+                    </div>
+                    {postProcessOptions.length ? (
+                      <div className="service-pick-grid" role="group" aria-label="Post-procesos y acabados">
+                        {postProcessOptions.map((option) => {
+                          const selected = postProcessIds.includes(option.id);
+                          return (
+                            <button
+                              key={option.id}
+                              type="button"
+                              className={`service-pick ${selected ? 'active' : ''}`}
+                              aria-pressed={selected}
+                              onClick={() => toggleServiceOption(option.id, setPostProcessIds)}
+                            >
+                              <span className="service-pick-check" aria-hidden="true">
+                                {selected ? <Check size={13} /> : null}
+                              </span>
+                              <span className="service-pick-copy">
+                                <strong>{option.name}</strong>
+                                <small>{money(option.cost)}</small>
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="service-pick-empty">No hay acabados configurados. Añádelos en Ajustes → Empaques y post-procesos.</p>
+                    )}
+                  </div>
+
+                  {legacyExtrasCost > 0 ? (
+                    <div className="service-legacy-row">
+                      <span>
+                        Extras heredados de una cotización anterior <strong>{money(legacyExtrasCost)}</strong>. Se
+                        conservan hasta que los quites.
+                      </span>
+                      <button type="button" className="mini-link-btn" onClick={() => setLegacyExtrasCost(0)}>
+                        Quitar
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
 
                 <div className="form-divider" />
 
-                <div className="pricing-block">
-                  <div className="pricing-head">
+                <div className="price-override-block">
+                  <div className="price-override-head">
                     <div>
-                      <h4>Precio de venta</h4>
-                      <p>Elige cómo quieres calcular la ganancia de este producto.</p>
+                      <h4>Precio final</h4>
+                      <p>
+                        El precio automático usa los costos y la ganancia de Ajustes. Puedes fijar un precio final por
+                        unidad si hace falta.
+                      </p>
                     </div>
-                    <Segmented
-                      ariaLabel="Modo de precio"
-                      size="sm"
-                      value={marginMode ? 'margin' : 'markup'}
-                      onChange={(mode) => {
-                        const cur = Number(config.profitPct) || 0;
-                        let next = cur;
-                        if (mode === 'margin' && cur > 0) next = Math.round((cur / (100 + cur)) * 100);
-                        else if (mode === 'markup' && cur > 0 && cur < 95) next = Math.round((cur / (100 - cur)) * 100);
-                        updateConfig({ pricingMode: mode, profitPct: next });
-                      }}
-                      options={[
-                        { value: 'markup', label: 'Markup' },
-                        { value: 'margin', label: 'Margen' },
-                      ]}
-                    />
+                    <span className="pill-readout">Sugerido {money(calc.unitFinalPrice)}</span>
                   </div>
-                  <div className="pricing-slider-row">
-                    <input
-                      className="range"
-                      type="range"
-                      min="0"
-                      max={sliderMax}
-                      step="5"
-                      value={Math.min(sliderMax, Number(config.profitPct) || 0)}
-                      onChange={(e) => updateConfig({ profitPct: Number(e.target.value) })}
-                      aria-label="Porcentaje de ganancia"
-                    />
-                    <label className="inline-number">
-                      <input className="input" type="number" min="0" max={numberMax} step="1" value={config.profitPct} onChange={(e) => updateConfig({ profitPct: Math.max(0, toNum(e.target.value, 0)) })} aria-label="Porcentaje exacto" />
-                      <span>%</span>
-                    </label>
-                  </div>
-                  <div className="chip-row">
-                    {PROFIT_PRESETS.map((preset) => {
-                      const value = marginMode ? preset.marginPct ?? preset.pct : preset.markupPct ?? preset.pct;
-                      return (
-                        <button
-                          key={preset.label}
-                          type="button"
-                          className={`chip ${Number(config.profitPct) === value ? 'active' : ''}`}
-                          onClick={() => updateConfig({ profitPct: value })}
-                        >
-                          {preset.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <p className="form-hint">
-                    {marginMode
-                      ? `Margen ${Number(config.profitPct).toFixed(0)}% sobre venta · equivale a ${calc.effectiveMarkupPct.toFixed(0)}% sobre costo.`
-                      : `Markup ${Number(config.profitPct).toFixed(0)}% sobre costo · margen real ${calc.effectiveMarginPct.toFixed(1)}% sobre venta.`}{' '}
-                    Ganancia {money(calc.unitProfit)}/u.
-                  </p>
+                  <label className="field" htmlFor="price-override">
+                    <span className="field-label">Precio final manual por unidad (opcional)</span>
+                    <div className="price-override-row">
+                      <span className="input-prefix-wrap">
+                        <span className="input-prefix">{getCurrencyMeta(brand.workingCurrency || 'EUR').symbol}</span>
+                        <input
+                          id="price-override"
+                          className={`input ${priceOverrideInvalid ? 'is-invalid' : ''}`}
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          placeholder={`Automático: ${money(calc.unitFinalPrice)}`}
+                          value={priceOverride}
+                          onChange={(e) => setPriceOverride(e.target.value)}
+                        />
+                      </span>
+                      {priceOverride.trim() !== '' ? (
+                        <Button type="button" variant="ghost" size="sm" onClick={() => setPriceOverride('')}>
+                          Usar automático
+                        </Button>
+                      ) : null}
+                    </div>
+                    <span className="field-hint">
+                      Déjalo vacío para calcularlo automáticamente. El descuento general de la cotización se aplica al
+                      total.
+                    </span>
+                  </label>
+                  {priceOverrideInvalid ? (
+                    <p className="form-error-inline">Escribe un precio válido mayor o igual a cero.</p>
+                  ) : null}
                 </div>
+
+                <div className="form-divider" />
+
+                <label className="field">
+                  <span className="field-label">Detalle incluido (visible en la cotización)</span>
+                  <input
+                    className="input"
+                    type="text"
+                    placeholder="Ej. Incluye imanes, argolla y caja de regalo"
+                    value={config.extrasNote}
+                    onChange={(e) => updateConfig({ extrasNote: e.target.value })}
+                  />
+                </label>
+
                 <p className="form-hint muted">
-                  Luz (${Number(brand.defaultElectricityRate).toFixed(2)}/kWh) y mano de obra (${Number(brand.defaultLaborRate).toFixed(2)}/h) se toman de Ajustes.
+                  Luz, mano de obra, tiempo activo, purga, reserva por fallo, redondeo, precio mínimo y ganancia base se
+                  usan desde Ajustes. Los pedidos ya guardados conservan su cálculo hasta que edites el producto.
                 </p>
               </div>
             ) : null}
