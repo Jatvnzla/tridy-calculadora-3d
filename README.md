@@ -12,8 +12,8 @@ Aplicación para gestionar el taller de impresión 3D: cotizaciones, pedidos, pr
 - Acceso **sin cuentas**: solo nombre y WhatsApp.
 - **Asistente por pasos dentro de la misma URL**, sin formularios largos:
   1. **Tus datos**: nombre y WhatsApp. Se recuerdan en el navegador (almacenamiento local) para próximas visitas y se pueden olvidar desde el mismo paso.
-  2. **Modelos y cantidad**: se pueden agregar **varios modelos distintos**, cada uno con su enlace, perfil de impresión, gramos, tiempo y cantidad.
-  3. **Materiales y colores**: el cliente elige el filamento de cada línea de color. Si el perfil trae varios colores se cargan sus líneas; si es de un solo color, se puede agregar otro color igualmente.
+  2. **Modelos y cantidad**: se pueden agregar hasta **10 modelos distintos**, cada uno con su enlace, perfil de impresión, gramos, tiempo y cantidad.
+  3. **Materiales y colores**: el cliente elige el filamento de cada línea de color (hasta 8 colores por modelo). Si el perfil trae varios colores se cargan sus líneas; si es de un solo color, se puede agregar otro color igualmente.
   4. **Resumen**: revisa los modelos, cantidades y colores antes de calcular.
 - Al agregar o quitar colores, los gramos del modelo se reparten automáticamente entre los colores elegidos y se mantiene el total de gramos del perfil. El equipo puede afinar ese reparto al revisar la solicitud.
 - El cliente elige **filamento/material** de la lista que el taller haya marcado como visible. El portal no elige empaques, post-procesos ni impresora.
@@ -198,6 +198,7 @@ Las pruebas unitarias cubren cálculo, ceros, totales, filtros, mensaje de Whats
 - La clave pública está protegida por RLS; nunca se usa `service_role` en el frontend.
 - La tabla `public_quote_requests` no tiene permisos para `anon`; el cliente solo puede crear una solicitud y consultar la suya mediante las funciones seguras, por token.
 - La configuración pública no devuelve costos, márgenes, ganancias, notas ni ajustes internos. El estimado se calcula en el servidor.
+- El servidor valida las solicitudes públicas: máximo 10 modelos y 8 colores por modelo, filamentos visibles, gramos y tiempos positivos y enlaces HTTP(S).
 - El enlace de seguimiento contiene un token UUID privado; quien lo tenga puede ver el estado. No incluye costos internos.
 - El nombre y WhatsApp del cliente se guardan solo en el almacenamiento local de su dispositivo para prellenar el primer paso; no se envían al taller hasta confirmar la solicitud. El cliente puede borrarlos con **Olvidar mis datos**.
 - Cada producto guarda una foto de su cálculo. Cambiar precios del catálogo o costos del taller no altera pedidos ya guardados; al editar un producto se aplican los valores vigentes.

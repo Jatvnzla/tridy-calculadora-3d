@@ -230,6 +230,9 @@ export function validatePortalModels(models, materials, { materialsStep = false 
       if (!Array.isArray(model.lines) || model.lines.length === 0) {
         return 'Cada modelo necesita al menos un color o material.';
       }
+      if (model.lines.length > MAX_MODEL_COLORS) {
+        return `Cada modelo puede tener hasta ${MAX_MODEL_COLORS} colores.`;
+      }
       if (model.lines.some((line) => !line.filamentId || !materials.some((material) => material.id === line.filamentId))) {
         return 'Elige un material disponible para cada color.';
       }

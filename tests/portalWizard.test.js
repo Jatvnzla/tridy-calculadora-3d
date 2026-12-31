@@ -5,6 +5,8 @@ import {
   buildInitialLines,
   buildPublicItems,
   changeColorLineMaterial,
+  MAX_MODEL_COLORS,
+  MAX_PORTAL_MODELS,
   colorName,
   distributeGrams,
   matchMaterialForHint,
@@ -100,6 +102,46 @@ test('el payload agrupa todos los modelos y todas sus líneas de color', () => {
   assert.equal(payload[0].grams, 84.5);
   assert.equal(payload[0].profile_name, 'PLA · 0.2mm');
   assert.equal('public_margin_pct' in payload[0], false);
+});
+
+test('buildInitialLines reparte todo el total aunque el perfil traiga más de ocho colores', () => {
+  const profile = {
+    filaments: Array.from({ length: 9 }, (_, index) => ({
+      type: 'PLA',
+      color: ['#94A3B8', '#CBD5E1', '#38BDF8', '#F59E0B'][index % 4],
+      usedG: 10,
+    })),
+  };
+  const allMaterials = Array.from({ length: 9 }, (_, index) => ({
+    id: `pla-${index}`,
+    name: `PLA ${index + 1}`,
+    type: 'PLA',
+    color: '#CBD5E1',
+  }));
+  const lines = buildInitialLines(profile, 90, allMaterials);
+  assert.equal(lines.length, 8);
+  assert.equal(Number(lines.reduce((sum, line) => sum + line.grams, 0).toFixed(2)), 90);
+});
+
+test('validatePortalModels aplica los límites de modelos y colores', () => {
+  const base = {
+    selectedProfileId: 1,
+    quantity: 1,
+    profiles: [{ id: 1, title: 'Perfil', seconds: 10, grams: 10 }],
+    lines: [{ filamentId: 'petg', grams: 10 }],
+  };
+  assert.equal(
+    validatePortalModels(Array.from({ length: MAX_PORTAL_MODELS + 1 }, () => base), materials, { materialsStep: true }),
+    `Puedes cotizar hasta ${MAX_PORTAL_MODELS} modelos por solicitud.`
+  );
+  const tooManyColors = {
+    ...base,
+    lines: Array.from({ length: MAX_MODEL_COLORS + 1 }, () => ({ filamentId: 'petg', grams: 1 })),
+  };
+  assert.equal(
+    validatePortalModels([tooManyColors], materials, { materialsStep: true }),
+    `Cada modelo puede tener hasta ${MAX_MODEL_COLORS} colores.`
+  );
 });
 
 test('validatePortalModels bloquea modelos sin material o sin gramos', () => {
