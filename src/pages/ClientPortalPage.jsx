@@ -265,12 +265,12 @@ function ModelMaterialLines({ model, materials, onAddColor, onRemoveColor, onCol
                 >
                   {materials.map((option) => (
                     <option key={option.id} value={option.id}>
-                      {materialName(option)}
+                      {colorName(option.color)} · {option.name}
                     </option>
                   ))}
                 </select>
                 <small>
-                  {material ? colorName(material.color) : 'Color'} · {Number(line.grams || 0).toFixed(1)} g/u
+                  {material?.type || 'Material'} · {Number(line.grams || 0).toFixed(1)} g/u
                 </small>
               </div>
               {model.lines.length > 1 ? (
