@@ -7,6 +7,10 @@ import {
   changeColorLineMaterial,
   MAX_MODEL_COLORS,
   MAX_PORTAL_MODELS,
+  PORTAL_COVER_STORAGE_KEY,
+  clearPortalCovers,
+  recallPortalCovers,
+  rememberPortalCovers,
   colorName,
   distributeGrams,
   matchMaterialForHint,
@@ -88,7 +92,8 @@ test('el payload agrupa todos los modelos y todas sus líneas de color', () => {
     title: 'Lámpara',
     selectedProfileId: 1,
     quantity: 2,
-    profiles: [{ id: 1, title: 'PLA · 0.2mm', seconds: 9300, grams: 84.5 }],
+    coverUrl: 'https://images.example.com/lamp.jpg',
+    profiles: [{ id: 1, title: 'PLA · 0.2mm', seconds: 9300, grams: 84.5, cover: '' }],
     lines: [
       { filamentId: 'petg', grams: 60 },
       { filamentId: 'pla-mate', grams: 24.5 },
@@ -99,6 +104,7 @@ test('el payload agrupa todos los modelos y todas sus líneas de color', () => {
   assert.equal(payload[0].quantity, 2);
   assert.equal(payload[0].lines.length, 2);
   assert.equal(payload[0].lines[0].filament_id, 'petg');
+  assert.equal(payload[0].cover_url, 'https://images.example.com/lamp.jpg');
   assert.equal(payload[0].grams, 84.5);
   assert.equal(payload[0].profile_name, 'PLA · 0.2mm');
   assert.equal('public_margin_pct' in payload[0], false);
@@ -158,4 +164,29 @@ test('validatePortalModels bloquea modelos sin material o sin gramos', () => {
     'Elige un material disponible para cada color.'
   );
   assert.equal(validatePortalModels([base], materials, { materialsStep: true }), '');
+});
+
+
+test('las portadas se recuerdan por token en el dispositivo y se pueden borrar', () => {
+  const store = new Map();
+  globalThis.window = {
+    localStorage: {
+      getItem: (key) => (store.has(key) ? store.get(key) : null),
+      setItem: (key, value) => store.set(key, String(value)),
+      removeItem: (key) => store.delete(key),
+    },
+  };
+  try {
+    rememberPortalCovers('token-1', ['https://images.example.com/a.jpg', 'https://images.example.com/b.jpg']);
+    assert.deepEqual(recallPortalCovers('token-1'), [
+      'https://images.example.com/a.jpg',
+      'https://images.example.com/b.jpg',
+    ]);
+    assert.deepEqual(recallPortalCovers('token-2'), []);
+    assert.match(store.get(PORTAL_COVER_STORAGE_KEY), /token-1/);
+    clearPortalCovers();
+    assert.deepEqual(recallPortalCovers('token-1'), []);
+  } finally {
+    delete globalThis.window;
+  }
 });

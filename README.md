@@ -13,11 +13,12 @@ Aplicación para gestionar el taller de impresión 3D: cotizaciones, pedidos, pr
 - **Asistente por pasos dentro de la misma URL**, sin formularios largos:
   1. **Tus datos**: nombre y WhatsApp. Se recuerdan en el navegador (almacenamiento local) para próximas visitas y se pueden olvidar desde el mismo paso.
   2. **Modelos y cantidad**: se pueden agregar hasta **10 modelos distintos**, cada uno con su enlace, perfil de impresión, gramos, tiempo y cantidad.
-  3. **Materiales y colores**: el cliente elige el filamento de cada línea de color (hasta 8 colores por modelo). Si el perfil trae varios colores se cargan sus líneas; si es de un solo color, se puede agregar otro color igualmente. Cada modelo muestra una **miniatura de su imagen** como referencia visual mientras se eligen los colores.
+  3. **Materiales y colores**: el cliente elige el filamento de cada línea de color (hasta 8 colores por modelo). Si el perfil trae varios colores se cargan sus líneas; si es de un solo color, se puede agregar otro color igualmente.
   4. **Resumen**: revisa los modelos, cantidades y colores antes de calcular.
 - Al agregar o quitar colores, los gramos del modelo se reparten automáticamente entre los colores elegidos y se mantiene el total de gramos del perfil. El equipo puede afinar ese reparto al revisar la solicitud.
 - El cliente elige **filamento/material** de la lista que el taller haya marcado como visible. El portal no elige empaques, post-procesos ni impresora.
 - Todos los modelos viajan en **una sola solicitud agrupada**, con una única referencia y un único estimado total.
+- Cada modelo conserva su **miniatura de portada** en Modelos, Materiales, Resumen, Resultado, Seguimiento y también en el panel interno de Solicitudes. Si no hay imagen o falla la carga, se muestra un icono de respaldo.
 - El **precio base estimado se calcula en el servidor** con `create_public_quote_request_multi`, el motor interno, la moneda/tasa activa y un **margen público oculto** (40% sobre venta por defecto, configurable).
 - El cliente ve: modelos, cantidades, materiales/colores, estimado por modelo y total en la moneda activa, referencia en bolívares (si está activado), estado y aviso:
   > Precio base estimado. Puede subir o bajar según la revisión del modelo y el acuerdo con el responsable de ventas.
@@ -146,6 +147,7 @@ supabase/
   migrations/20261230010000_quote_first.sql           cotizaciones primero
   migrations/20261231000000_config_currency_portal.sql moneda/tasa congelada, opciones y portal
   migrations/20261231010000_portal_multi_model.sql     varios modelos y colores por solicitud
+  migrations/20261231020000_portal_cover_urls.sql      portada de cada modelo para miniaturas
   seed_members.sql                                    plantilla de correos autorizados
 public/_redirects             URLs limpias /cliente en Cloudflare Pages
 tests/                        pruebas unitarias
@@ -159,8 +161,9 @@ tests/                        pruebas unitarias
    - [`supabase/migrations/20261230010000_quote_first.sql`](supabase/migrations/20261230010000_quote_first.sql)
    - [`supabase/migrations/20261231000000_config_currency_portal.sql`](supabase/migrations/20261231000000_config_currency_portal.sql)
    - [`supabase/migrations/20261231010000_portal_multi_model.sql`](supabase/migrations/20261231010000_portal_multi_model.sql)
+   - [`supabase/migrations/20261231020000_portal_cover_urls.sql`](supabase/migrations/20261231020000_portal_cover_urls.sql)
 
-   Si el proyecto ya tiene las tres primeras, ejecuta solo la cuarta. Todas son idempotentes: la tercera crea las columnas de moneda/tasa, las opciones de empaque/post-proceso, la visibilidad pública de filamentos, las solicitudes y las funciones base del portal; la cuarta agrega la lista segura de modelos/colores por solicitud y la función `create_public_quote_request_multi`.
+   Si el proyecto ya tiene las cuatro primeras, ejecuta solo la quinta. Todas son idempotentes: la tercera crea las columnas de moneda/tasa, las opciones de empaque/post-proceso, la visibilidad pública de filamentos, las solicitudes y las funciones base del portal; la cuarta agrega la lista segura de modelos/colores por solicitud y la función `create_public_quote_request_multi`; la quinta agrega la portada del modelo a cada elemento para las miniaturas del portal y del seguimiento.
 3. Autoriza los correos del equipo con [`supabase/seed_members.sql`](supabase/seed_members.sql) (edítalo con los correos reales).
 4. En **Authentication → Users** crea las cuentas con **Auto Confirm User**. Recomendado: después de crear las cuentas, desactivar nuevos registros si no los necesitas.
 5. Copia `.env.example` a `.env.local`:
@@ -172,7 +175,7 @@ VITE_SUPABASE_ANON_KEY=tu-clave-publica-anon
 
 Usa solo la clave pública `anon/publishable`. **Nunca** la `service_role`/secret.
 
-> La migración `20261231000000` publica `public_portal_config`, `create_public_quote_request` y `get_public_quote_request`, y la tabla `public_quote_requests`. La migración `20261231010000` añade `items` a esa tabla y `create_public_quote_request_multi`; el asistente actual usa esa función. Sin ambas migraciones el portal multmodelo no funciona. Las solicitudes antiguas se leen con un único modelo y se muestran igual en el seguimiento y en el panel.
+> La migración `20261231000000` publica `public_portal_config`, `create_public_quote_request` y `get_public_quote_request`, y la tabla `public_quote_requests`. La migración `20261231010000` añade `items` a esa tabla y `create_public_quote_request_multi`; el asistente actual usa esa función. La migración `20261231020000` conserva `cover_url` dentro de cada modelo para mostrar las miniaturas en el resultado, el seguimiento y Solicitudes. Las solicitudes antiguas se leen con un único modelo y se muestran igual en el seguimiento y en el panel.
 
 ## Desarrollo y pruebas
 
@@ -200,7 +203,7 @@ Las pruebas unitarias cubren cálculo, ceros, totales, filtros, mensaje de Whats
 - La configuración pública no devuelve costos, márgenes, ganancias, notas ni ajustes internos. El estimado se calcula en el servidor.
 - El servidor valida las solicitudes públicas: máximo 10 modelos y 8 colores por modelo, filamentos visibles, gramos y tiempos positivos y enlaces HTTP(S).
 - El enlace de seguimiento contiene un token UUID privado; quien lo tenga puede ver el estado. No incluye costos internos.
-- El nombre y WhatsApp del cliente se guardan solo en el almacenamiento local de su dispositivo para prellenar el primer paso; no se envían al taller hasta confirmar la solicitud. El cliente puede borrarlos con **Olvidar mis datos**.
+- El nombre y WhatsApp del cliente se guardan solo en el almacenamiento local de su dispositivo para prellenar el primer paso; no se envían al taller hasta confirmar la solicitud. También se guardan localmente las portadas de sus solicitudes recientes como respaldo del seguimiento. El cliente puede borrar los datos con **Olvidar mis datos**.
 - Cada producto guarda una foto de su cálculo. Cambiar precios del catálogo o costos del taller no altera pedidos ya guardados; al editar un producto se aplican los valores vigentes.
 - Una cotización conserva su moneda y tasa iniciales. Cuando el pedido pasa a Abonado o Pagado, la tasa queda congelada y los Bs se recalculan con esa tasa.
 - El extractor de enlaces bloquea redes privadas IPv4/IPv6, hosts internos, puertos no estándar y redirecciones no permitidas, y limita el tamaño de respuesta.

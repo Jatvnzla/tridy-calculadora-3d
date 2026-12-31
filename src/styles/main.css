@@ -8658,3 +8658,103 @@ button.stat-card:hover {
     display: none;
   }
 }
+
+
+/* ============================================================
+   Miniaturas de modelos del portal · todos los pasos y seguimiento
+   ============================================================ */
+.model-thumb-frame {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+
+.model-thumb-frame > svg {
+  flex: 0 0 auto;
+}
+
+.model-thumb-frame img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.client-model-entry-identity,
+.client-review-model-identity,
+.client-result-model-identity,
+.client-tracking-model-identity,
+.request-item-identity {
+  display: flex;
+  align-items: flex-start;
+  flex: 1;
+  gap: 11px;
+  min-width: 0;
+}
+
+.client-model-entry-identity > div,
+.client-review-model-identity > div,
+.client-result-model-identity > div,
+.client-tracking-model-identity > div,
+.request-item-identity > div {
+  min-width: 0;
+}
+
+.client-model-entry-thumb {
+  width: 58px;
+  height: 58px;
+  border-radius: 13px;
+}
+
+.client-review-model-thumb {
+  width: 50px;
+  height: 50px;
+  border-radius: 12px;
+}
+
+.client-result-model-thumb {
+  width: 54px;
+  height: 54px;
+  border-radius: 13px;
+}
+
+.client-tracking-model-thumb {
+  width: 50px;
+  height: 50px;
+  border-radius: 12px;
+}
+
+.request-item-thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+}
+
+@media (max-width: 700px) {
+  .client-model-entry-thumb,
+  .client-result-model-thumb {
+    width: 50px;
+    height: 50px;
+    border-radius: 12px;
+  }
+
+  .client-review-model-thumb,
+  .client-tracking-model-thumb {
+    width: 44px;
+    height: 44px;
+    border-radius: 11px;
+  }
+
+  .client-material-entry-cover {
+    width: 58px;
+    height: 58px;
+    border-radius: 13px;
+  }
+}

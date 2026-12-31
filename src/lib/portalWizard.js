@@ -250,6 +250,7 @@ export function buildPublicItems(models = []) {
       model_url: model.url,
       model_title: model.title || 'Modelo sin título',
       profile_name: profile?.title || '',
+      cover_url: profile?.cover || model.coverUrl || '',
       seconds: Number(profile?.seconds) || 0,
       grams: modelGramsForUnit(model),
       quantity: Math.max(1, Math.round(Number(model.quantity) || 1)),
@@ -259,4 +260,59 @@ export function buildPublicItems(models = []) {
       })),
     };
   });
+}
+
+
+export const PORTAL_COVER_STORAGE_KEY = 'tridy.portal.covers.v1';
+
+function portalCoverStorage() {
+  try {
+    if (typeof window === 'undefined') return null;
+    return window.localStorage || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Guarda las portadas de una solicitud en el dispositivo como respaldo del seguimiento. */
+export function rememberPortalCovers(token, covers) {
+  if (!token) return;
+  const storage = portalCoverStorage();
+  if (!storage) return;
+  try {
+    const raw = storage.getItem(PORTAL_COVER_STORAGE_KEY);
+    let cache = raw ? JSON.parse(raw) : {};
+    if (!cache || typeof cache !== 'object' || Array.isArray(cache)) cache = {};
+    cache[token] = { covers: Array.isArray(covers) ? covers : [], savedAt: new Date().toISOString() };
+    const entries = Object.entries(cache)
+      .sort(([, a], [, b]) => String(b?.savedAt || '').localeCompare(String(a?.savedAt || '')))
+      .slice(0, 12);
+    storage.setItem(PORTAL_COVER_STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch {
+    // El almacenamiento local puede estar lleno o bloqueado; no es imprescindible.
+  }
+}
+
+export function recallPortalCovers(token) {
+  if (!token) return [];
+  const storage = portalCoverStorage();
+  if (!storage) return [];
+  try {
+    const raw = storage.getItem(PORTAL_COVER_STORAGE_KEY);
+    const cache = raw ? JSON.parse(raw) : null;
+    const covers = cache && typeof cache === 'object' ? cache[token]?.covers : null;
+    return Array.isArray(covers) ? covers : [];
+  } catch {
+    return [];
+  }
+}
+
+export function clearPortalCovers() {
+  const storage = portalCoverStorage();
+  if (!storage) return;
+  try {
+    storage.removeItem(PORTAL_COVER_STORAGE_KEY);
+  } catch {
+    // Ignorar almacenamiento no disponible.
+  }
 }

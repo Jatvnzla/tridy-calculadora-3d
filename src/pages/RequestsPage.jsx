@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppProvider.jsx';
 import { Badge, Button, EmptyState, Modal } from '../components/ui.jsx';
+import ModelThumb from '../components/ModelThumb.jsx';
 import { formatDuration, formatMoney, formatVes } from '../js/calculator.js';
 import { formatDateTime } from '../lib/format.js';
 import { buildDraftItemsFromPublicRequest, updatePublicQuoteRequest } from '../lib/services.js';
@@ -347,9 +348,16 @@ export default function RequestsPage({ onNavigate }) {
                       return (
                         <section className="request-item" key={`${request.id}-${index}`}>
                           <div className="request-item-head">
-                            <div>
-                              <h3>{item.modelTitle || 'Modelo sin título'}</h3>
-                              {item.profileName ? <small>{item.profileName}</small> : null}
+                            <div className="request-item-identity">
+                              <ModelThumb
+                                src={item.coverUrl || ''}
+                                alt={`Miniatura de ${item.modelTitle || 'el modelo'}`}
+                                className="request-item-thumb"
+                              />
+                              <div>
+                                <h3>{item.modelTitle || 'Modelo sin título'}</h3>
+                                {item.profileName ? <small>{item.profileName}</small> : null}
+                              </div>
                             </div>
                             {itemLink ? (
                               <a href={itemLink} target="_blank" rel="noopener noreferrer">

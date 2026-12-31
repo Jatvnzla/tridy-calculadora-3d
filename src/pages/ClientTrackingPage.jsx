@@ -13,13 +13,14 @@ import {
   XCircle,
 } from 'lucide-react';
 import ClientShell from '../components/ClientShell.jsx';
+import ModelThumb from '../components/ModelThumb.jsx';
 import { Button } from '../components/ui.jsx';
 import { formatDateTime } from '../lib/format.js';
 import { formatDuration, formatMoney, formatVes } from '../js/calculator.js';
 import { useApp } from '../context/AppProvider.jsx';
 import { fetchPortalConfig, fetchPublicRequest } from '../lib/publicPortal.js';
 import { copyToClipboard, safeExternalUrl, whatsappPhone } from '../lib/browser.js';
-import { colorName } from '../lib/portalWizard.js';
+import { colorName, recallPortalCovers } from '../lib/portalWizard.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -193,6 +194,7 @@ export default function ClientTrackingPage({ token = '' }) {
   const showVes = (config ? config.showVes !== false : true) && Number(request.estimated_total_ves) > 0;
   const vesLabel = request.ves_label || config?.vesLabel || 'Bs.';
   const items = trackingItems(request);
+  const cachedCovers = recallPortalCovers(String(token || '').trim());
   const totalUnits = items.reduce((sum, item) => sum + Math.max(1, Number(item.quantity) || 1), 0);
 
   return (
@@ -242,9 +244,16 @@ export default function ClientTrackingPage({ token = '' }) {
                   return (
                     <article className="client-tracking-model" key={`${request.reference}-${index}`}>
                       <div className="client-tracking-model-head">
-                        <div>
-                          <h3>{item.model_title || 'Modelo sin título'}</h3>
-                          {item.profile_name ? <small>{item.profile_name}</small> : null}
+                        <div className="client-tracking-model-identity">
+                          <ModelThumb
+                            src={item.cover_url || cachedCovers[index] || ''}
+                            alt={`Miniatura de ${item.model_title || 'el modelo'}`}
+                            className="client-tracking-model-thumb"
+                          />
+                          <div>
+                            <h3>{item.model_title || 'Modelo sin título'}</h3>
+                            {item.profile_name ? <small>{item.profile_name}</small> : null}
+                          </div>
                         </div>
                         {link ? (
                           <a href={link} target="_blank" rel="noopener noreferrer" className="client-inline-link">

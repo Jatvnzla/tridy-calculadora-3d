@@ -8,7 +8,6 @@ import {
   Clock,
   Copy,
   ExternalLink,
-  Image as ImageIcon,
   Link2,
   MessageCircle,
   Minus,
@@ -20,6 +19,7 @@ import {
   Weight,
 } from 'lucide-react';
 import ClientShell from '../components/ClientShell.jsx';
+import ModelThumb from '../components/ModelThumb.jsx';
 import { Button, IconButton } from '../components/ui.jsx';
 import { formatDuration, formatMoney, formatVes } from '../js/calculator.js';
 import { copyToClipboard, safeExternalUrl, whatsappPhone } from '../lib/browser.js';
@@ -35,6 +35,7 @@ import {
   PORTAL_CONTACT_STORAGE_KEY,
   addColorLine,
   buildInitialLines,
+  clearPortalCovers,
   buildPublicItems,
   changeColorLineMaterial,
   colorName,
@@ -44,6 +45,7 @@ import {
   materialName,
   modelGramsForUnit,
   removeColorLine,
+  rememberPortalCovers,
   selectedProfile,
   validatePortalModels,
 } from '../lib/portalWizard.js';
@@ -82,6 +84,11 @@ function clearStoredContact() {
   } catch {
     // Ignorar almacenamiento no disponible.
   }
+}
+
+function modelCoverUrl(model) {
+  if (!model) return '';
+  return safeExternalUrl(selectedProfile(model)?.cover || model.coverUrl || '');
 }
 
 function contactErrorMessage(contact) {
@@ -385,6 +392,7 @@ export default function ClientPortalPage() {
 
   function forgetContact() {
     clearStoredContact();
+    clearPortalCovers();
     setContact({ name: '', phone: '' });
     setHasStoredContact(false);
     setError('');
@@ -549,6 +557,7 @@ export default function ClientPortalPage() {
         clientPhone: String(contact.phone || '').trim(),
         items: buildPublicItems(models),
       });
+      rememberPortalCovers(data.public_token, models.map(modelCoverUrl));
       setResult(data);
     } catch (err) {
       setError(err?.message || 'No se pudo calcular el estimado. Inténtalo de nuevo.');
@@ -655,12 +664,19 @@ export default function ClientPortalPage() {
               {resultItems.map((item, index) => (
                 <article className="client-result-model" key={`${result.reference}-${index}`}>
                   <div className="client-result-model-head">
-                    <div>
-                      <h3>{item.model_title || 'Modelo sin título'}</h3>
-                      <small>
-                        {item.quantity} {Number(item.quantity) === 1 ? 'unidad' : 'unidades'}
-                        {item.profile_name ? ` · ${item.profile_name}` : ''}
-                      </small>
+                    <div className="client-result-model-identity">
+                      <ModelThumb
+                        src={item.cover_url || modelCoverUrl(models[index])}
+                        alt={`Miniatura de ${item.model_title || 'el modelo'}`}
+                        className="client-result-model-thumb"
+                      />
+                      <div>
+                        <h3>{item.model_title || 'Modelo sin título'}</h3>
+                        <small>
+                          {item.quantity} {Number(item.quantity) === 1 ? 'unidad' : 'unidades'}
+                          {item.profile_name ? ` · ${item.profile_name}` : ''}
+                        </small>
+                      </div>
                     </div>
                     <strong>{formatMoney(item.estimated_total, result.currency)}</strong>
                   </div>
@@ -859,11 +875,18 @@ export default function ClientPortalPage() {
                     return (
                       <article className="client-model-entry" key={model.id}>
                         <div className="client-model-entry-head">
-                          <div>
-                            <span className="client-source-chip">
-                              <CheckCircle2 size={14} aria-hidden="true" /> Modelo {index + 1}
-                            </span>
-                            <h3>{model.title}</h3>
+                          <div className="client-model-entry-identity">
+                            <ModelThumb
+                              src={modelCoverUrl(model)}
+                              alt={`Miniatura de ${model.title}`}
+                              className="client-model-entry-thumb"
+                            />
+                            <div>
+                              <span className="client-source-chip">
+                                <CheckCircle2 size={14} aria-hidden="true" /> Modelo {index + 1}
+                              </span>
+                              <h3>{model.title}</h3>
+                            </div>
                           </div>
                           <IconButton
                             label={`Quitar ${model.title}`}
@@ -984,20 +1007,11 @@ export default function ClientPortalPage() {
                       <article className="client-material-entry" key={model.id}>
                         <div className="client-material-entry-head">
                           <div className="client-material-entry-identity">
-                            <span className="client-material-entry-cover">
-                              <ImageIcon size={22} aria-hidden="true" />
-                              {coverUrl ? (
-                                <img
-                                  src={coverUrl}
-                                  alt={`Miniatura de ${model.title}`}
-                                  loading="lazy"
-                                  referrerPolicy="no-referrer"
-                                  onError={(event) => {
-                                    event.currentTarget.style.display = 'none';
-                                  }}
-                                />
-                              ) : null}
-                            </span>
+                            <ModelThumb
+                              src={coverUrl}
+                              alt={`Miniatura de ${model.title}`}
+                              className="client-material-entry-cover"
+                            />
                             <div className="client-material-entry-title">
                               <span className="client-step-kicker">
                                 Modelo {index + 1} de {models.length}
@@ -1074,9 +1088,16 @@ export default function ClientPortalPage() {
                 {models.map((model, index) => (
                   <article className="client-review-model" key={model.id}>
                     <div className="client-review-model-head">
-                      <div>
-                        <span className="client-review-label">Modelo {index + 1}</span>
-                        <h3>{model.title}</h3>
+                      <div className="client-review-model-identity">
+                        <ModelThumb
+                          src={modelCoverUrl(model)}
+                          alt={`Miniatura de ${model.title}`}
+                          className="client-review-model-thumb"
+                        />
+                        <div>
+                          <span className="client-review-label">Modelo {index + 1}</span>
+                          <h3>{model.title}</h3>
+                        </div>
                       </div>
                       <span className="client-review-qty">×{model.quantity}</span>
                     </div>
