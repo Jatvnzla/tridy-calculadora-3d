@@ -15,6 +15,7 @@ import {
   saveServiceOption,
   deleteServiceOption,
 } from '../lib/data.js';
+import { fetchPublicQuoteRequests } from '../lib/services.js';
 
 const AppContext = createContext(null);
 
@@ -47,6 +48,9 @@ export function AppProvider({ children }) {
   const [workspace, setWorkspace] = useState(emptyWorkspace);
   const [dataLoading, setDataLoading] = useState(false);
   const [dataError, setDataError] = useState('');
+  const [publicRequests, setPublicRequests] = useState([]);
+  const [requestsLoading, setRequestsLoading] = useState(false);
+  const [requestsError, setRequestsError] = useState('');
   const [liveRates, setLiveRates] = useState(EMPTY_RATES);
   const [toasts, setToasts] = useState([]);
   const toastId = useRef(0);
@@ -160,6 +164,27 @@ export function AppProvider({ children }) {
     [pushToast]
   );
 
+  const refreshRequests = useCallback(
+    async ({ silent = false, notify = false } = {}) => {
+      if (!silent) setRequestsLoading(true);
+      setRequestsError('');
+      try {
+        const list = await fetchPublicQuoteRequests();
+        setPublicRequests(list);
+        if (notify) pushToast('Solicitudes actualizadas');
+        return list;
+      } catch (err) {
+        const message = err?.message || 'No se pudieron cargar las solicitudes.';
+        setRequestsError(message);
+        if (notify) pushToast(message, 'error');
+        return null;
+      } finally {
+        if (!silent) setRequestsLoading(false);
+      }
+    },
+    [pushToast]
+  );
+
   const loadWorkspaceForUser = useCallback(
     async (user) => {
       setAccess('checking');
@@ -209,6 +234,15 @@ export function AppProvider({ children }) {
       cancelled = true;
     };
   }, [session?.user?.id, loadWorkspaceForUser]);
+
+  useEffect(() => {
+    if (access !== 'ok') {
+      setPublicRequests([]);
+      setRequestsError('');
+      return;
+    }
+    refreshRequests();
+  }, [access, refreshRequests]);
 
   const refreshWorkspace = useCallback(
     async ({ silent = false } = {}) => {
@@ -360,6 +394,9 @@ export function AppProvider({ children }) {
       filaments: workspace.filaments,
       printers: workspace.printers,
       serviceOptions: workspace.serviceOptions,
+      publicRequests,
+      requestsLoading,
+      requestsError,
       liveRates,
       toasts,
       pushToast,
@@ -367,6 +404,7 @@ export function AppProvider({ children }) {
       signIn,
       signOut,
       refreshWorkspace,
+      refreshRequests,
       refreshRates,
       updateBrand,
       createOrUpdateQuote,
@@ -387,6 +425,9 @@ export function AppProvider({ children }) {
       dataLoading,
       dataError,
       workspace,
+      publicRequests,
+      requestsLoading,
+      requestsError,
       orders,
       liveRates,
       toasts,
@@ -395,6 +436,7 @@ export function AppProvider({ children }) {
       signIn,
       signOut,
       refreshWorkspace,
+      refreshRequests,
       refreshRates,
       updateBrand,
       createOrUpdateQuote,

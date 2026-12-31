@@ -10,12 +10,17 @@ import {
   Save,
   ShieldCheck,
   SlidersHorizontal,
+  Plus,
+  Pencil,
+  Trash2,
+  Package,
 } from 'lucide-react';
 import { useApp } from '../context/AppProvider.jsx';
 import { Button, IconButton } from '../components/ui.jsx';
 import { ACCENT_THEMES } from '../js/defaults.js';
 import { RATE_SOURCES, currencyForSource, getCurrencyMeta } from '../js/currency.js';
 import { convertCatalogAmounts } from '../lib/data.js';
+import { formatMoney } from '../js/calculator.js';
 import { formatRateTime } from '../lib/format.js';
 import { resizeImageToDataUrl } from '../lib/images.js';
 import defaultLogoUrl from '../assets/logo.webp';
@@ -36,6 +41,9 @@ export default function SettingsPage() {
     refreshRates,
     refreshWorkspace,
     updateBrand,
+    serviceOptions,
+    upsertServiceOption,
+    removeServiceOption,
     signOut,
     pushToast,
   } = useApp();
@@ -44,6 +52,8 @@ export default function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [logoBusy, setLogoBusy] = useState(false);
   const [rateBusy, setRateBusy] = useState(false);
+  const [serviceForm, setServiceForm] = useState({ id: '', kind: 'empaque', name: '', cost: '', active: true });
+  const [serviceSaving, setServiceSaving] = useState(false);
 
   useEffect(() => {
     if (!dirty) setForm({ ...brand });
@@ -203,6 +213,42 @@ export default function SettingsPage() {
   function cancelChanges() {
     setForm({ ...brand });
     setDirty(false);
+  }
+
+  async function handleSaveService(event) {
+    event.preventDefault();
+    if (!serviceForm.name.trim()) {
+      pushToast('Escribe un nombre para la opción', 'error');
+      return;
+    }
+    setServiceSaving(true);
+    try {
+      await upsertServiceOption({
+        id: serviceForm.id || undefined,
+        kind: serviceForm.kind,
+        name: serviceForm.name,
+        cost: Math.max(0, num(serviceForm.cost, 0)),
+        active: serviceForm.active !== false,
+        sortOrder: serviceForm.id ? undefined : 100,
+      });
+      pushToast(serviceForm.id ? 'Opción actualizada' : 'Opción agregada');
+      setServiceForm({ id: '', kind: serviceForm.kind, name: '', cost: '', active: true });
+    } catch (err) {
+      pushToast(err?.message || 'No se pudo guardar la opción', 'error');
+    } finally {
+      setServiceSaving(false);
+    }
+  }
+
+  async function handleDeleteService(option) {
+    if (!window.confirm(`¿Eliminar "${option.name}"?`)) return;
+    try {
+      await removeServiceOption(option.id);
+      pushToast('Opción eliminada');
+      if (serviceForm.id === option.id) setServiceForm({ id: '', kind: option.kind, name: '', cost: '', active: true });
+    } catch (err) {
+      pushToast(err?.message || 'No se pudo eliminar la opción', 'error');
+    }
   }
 
   const logoSrc = form.logoDataUrl || defaultLogoUrl;
@@ -534,6 +580,117 @@ export default function SettingsPage() {
               </span>
             </label>
           </div>
+        </section>
+
+
+        <section className="card settings-card">
+          <header className="card-head card-head-compact">
+            <div className="settings-head">
+              <span className="settings-icon">
+                <ShieldCheck size={19} aria-hidden="true" />
+              </span>
+              <div>
+                <h2>Portal público de clientes</h2>
+                <p>El cliente solo ve el precio final estimado; el margen y los costos internos quedan ocultos.</p>
+              </div>
+            </div>
+          </header>
+          <div className="form-grid form-grid-2">
+            <label className="field">
+              <span className="field-label">Margen público oculto (% sobre venta)</span>
+              <span className="input-suffix-wrap">
+                <input
+                  className="input"
+                  type="number"
+                  min="0"
+                  max="95"
+                  step="1"
+                  value={form.publicMarginPct ?? 40}
+                  onChange={(e) => setNumField('publicMarginPct', Math.min(95, Math.max(0, num(e.target.value, 0))))}
+                />
+                <span className="input-suffix">%</span>
+              </span>
+              <span className="field-hint">Ejemplo: 40% de margen sobre venta = precio = costo ÷ 0.60. El cliente nunca ve este porcentaje.</span>
+            </label>
+            <div className="field">
+              <span className="field-label">Enlace del portal</span>
+              <code className="portal-link-preview">{`${window.location.origin}/cliente`}</code>
+              <span className="field-hint">Compártelo con tus clientes. No necesitan cuenta: solo su nombre y WhatsApp.</span>
+            </div>
+            <label className="field form-span-2">
+              <span className="field-label">Aviso visible para el cliente</span>
+              <textarea
+                className="textarea"
+                rows={2}
+                value={form.publicDisclaimer || ''}
+                onChange={(e) => setField('publicDisclaimer', e.target.value)}
+              />
+              <span className="field-hint">Se muestra debajo del precio estimado en el portal y en el seguimiento.</span>
+            </label>
+          </div>
+        </section>
+
+        <section className="card settings-card">
+          <header className="card-head card-head-compact">
+            <div className="settings-head">
+              <span className="settings-icon">
+                <Package size={19} aria-hidden="true" />
+              </span>
+              <div>
+                <h2>Empaques y post-procesos</h2>
+                <p>Opciones reutilizables con su costo en {currencyMeta.name}. Se eligen al cotizar internamente.</p>
+              </div>
+            </div>
+          </header>
+          <div className="service-grid">
+            {[{ id: 'empaque', title: 'Empaques / extras' }, { id: 'postproceso', title: 'Post-procesos / acabados' }].map((group) => {
+              const list = serviceOptions.filter((o) => o.kind === group.id);
+              return (
+                <div key={group.id} className="service-column">
+                  <h3>{group.title}</h3>
+                  {list.length === 0 ? (
+                    <p className="field-hint">Aún no hay opciones en esta lista.</p>
+                  ) : (
+                    list.map((opt) => (
+                      <div key={opt.id} className="service-row">
+                        <span>
+                          <strong>{opt.name}</strong>
+                          <small>{formatMoney(opt.cost, workingCurrency)}</small>
+                        </span>
+                        <div>
+                          <IconButton label={`Editar ${opt.name}`} onClick={() => setServiceForm({ id: opt.id, kind: opt.kind, name: opt.name, cost: opt.cost, active: opt.active })}>
+                            <Pencil size={15} />
+                          </IconButton>
+                          <IconButton label={`Eliminar ${opt.name}`} variant="danger" onClick={() => handleDeleteService(opt)}>
+                            <Trash2 size={15} />
+                          </IconButton>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <form className="service-form" onSubmit={handleSaveService}>
+            <select className="select" value={serviceForm.kind} onChange={(e) => setServiceForm((prev) => ({ ...prev, kind: e.target.value }))} aria-label="Tipo de opción">
+              <option value="empaque">Empaque / extra</option>
+              <option value="postproceso">Post-proceso / acabado</option>
+            </select>
+            <input className="input" type="text" placeholder="Nombre (ej. Caja regalo)" value={serviceForm.name} onChange={(e) => setServiceForm((prev) => ({ ...prev, name: e.target.value }))} aria-label="Nombre de la opción" />
+            <span className="input-prefix-wrap service-cost-input">
+              <span className="input-prefix">{currencyMeta.symbol}</span>
+              <input className="input" type="number" min="0" step="0.01" placeholder="Costo" value={serviceForm.cost} onChange={(e) => setServiceForm((prev) => ({ ...prev, cost: e.target.value }))} aria-label="Costo de la opción" />
+            </span>
+            <Button type="submit" variant="primary" size="sm" icon={Plus} loading={serviceSaving}>
+              {serviceForm.id ? 'Guardar' : 'Agregar'}
+            </Button>
+            {serviceForm.id ? (
+              <Button type="button" variant="ghost" size="sm" onClick={() => setServiceForm({ id: '', kind: serviceForm.kind, name: '', cost: '', active: true })}>
+                Cancelar
+              </Button>
+            ) : null}
+          </form>
         </section>
 
         <section className="card settings-card account-card">

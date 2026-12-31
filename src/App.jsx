@@ -13,10 +13,16 @@ import QuoteBuilderPage from './pages/QuoteBuilderPage.jsx';
 import QuoteDetailPage from './pages/QuoteDetailPage.jsx';
 import CatalogPage from './pages/CatalogPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
+import RequestsPage from './pages/RequestsPage.jsx';
+import ClientPortalPage from './pages/ClientPortalPage.jsx';
+import ClientTrackingPage from './pages/ClientTrackingPage.jsx';
 import logoUrl from './assets/logo.webp';
 
 function parseHash() {
-  const raw = window.location.hash.replace(/^#/, '') || '/';
+  const hash = window.location.hash.replace(/^#/, '');
+  const pathname = window.location.pathname.replace(/\/+$/, '') || '/';
+  const publicPath = pathname === '/cliente' || pathname.startsWith('/cliente/');
+  const raw = hash || (publicPath ? `${pathname}${window.location.search}` : '/');
   const [rawPath, rawQuery = ''] = raw.split('?');
   let path = rawPath.startsWith('/') ? rawPath : `/${rawPath}`;
   if (path.length > 1) path = path.replace(/\/+$/, '') || '/';
@@ -170,6 +176,20 @@ function AppInner() {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, [route.path, route.raw]);
 
+  if (route.path === '/cliente' || route.path.startsWith('/cliente/')) {
+    const trackingMatch = route.path.match(/^\/cliente\/estado\/([^/]+)$/);
+    return (
+      <>
+        {route.path === '/cliente' ? (
+          <ClientPortalPage />
+        ) : (
+          <ClientTrackingPage token={trackingMatch ? trackingMatch[1] : ''} />
+        )}
+        <ToastStack />
+      </>
+    );
+  }
+
   if (authLoading) return <Splash label="Iniciando sesión…" />;
   if (!session) return <LoginPage />;
   if (access === 'checking') return <Splash label="Verificando tu acceso…" />;
@@ -222,6 +242,8 @@ function AppInner() {
     );
   } else if (route.path === '/catalogo') {
     page = <CatalogPage />;
+  } else if (route.path === '/solicitudes') {
+    page = <RequestsPage onNavigate={navigate} />;
   } else if (route.path === '/ajustes') {
     page = <SettingsPage />;
   } else {

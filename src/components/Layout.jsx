@@ -1,4 +1,4 @@
-import { Boxes, ClipboardList, FileText, LogOut, Plus, Settings2 } from 'lucide-react';
+import { Boxes, ClipboardList, FileText, Inbox, LogOut, Plus, Settings2 } from 'lucide-react';
 import { useApp } from '../context/AppProvider.jsx';
 import { initials } from '../lib/format.js';
 import defaultLogoUrl from '../assets/logo.webp';
@@ -6,6 +6,7 @@ import { IconButton } from './ui.jsx';
 
 const NAV_ITEMS = [
   { id: 'cotizaciones', path: '/', label: 'Cotizaciones', icon: FileText },
+  { id: 'solicitudes', path: '/solicitudes', label: 'Solicitudes', icon: Inbox },
   { id: 'pedidos', path: '/pedidos', label: 'Pedidos', icon: ClipboardList },
   { id: 'catalogo', path: '/catalogo', label: 'Catálogo', icon: Boxes },
   { id: 'ajustes', path: '/ajustes', label: 'Ajustes', icon: Settings2 },
@@ -14,18 +15,20 @@ const NAV_ITEMS = [
 export function sectionFromRoute(route) {
   if (route.startsWith('/pedidos')) return 'pedidos';
   if (route.startsWith('/cotizaciones')) return 'cotizaciones';
+  if (route.startsWith('/solicitudes')) return 'solicitudes';
   if (route.startsWith('/catalogo')) return 'catalogo';
   if (route.startsWith('/ajustes')) return 'ajustes';
   return 'cotizaciones';
 }
 
 export default function Layout({ route, onNavigate, onNewQuote, children }) {
-  const { brand, member, user, signOut, orders, quotes } = useApp();
+  const { brand, member, user, signOut, orders, quotes, publicRequests } = useApp();
   const section = sectionFromRoute(route);
   const logoSrc = brand.logoDataUrl || defaultLogoUrl;
   const displayName = member?.displayName || user?.email?.split('@')[0] || 'Usuario';
   const activeOrders = orders.filter((order) => order.productionStatus !== 'entregado').length;
   const pendingQuotes = quotes.filter((q) => ['borrador', 'enviada'].includes(q.quoteStatus)).length;
+  const pendingRequests = publicRequests.filter((request) => request.status === 'pendiente').length;
 
   function handleSignOut() {
     signOut();
@@ -63,6 +66,9 @@ export default function Layout({ route, onNavigate, onNewQuote, children }) {
                 <span>{item.label}</span>
                 {item.id === 'cotizaciones' && pendingQuotes > 0 ? (
                   <span className="nav-count">{pendingQuotes}</span>
+                ) : null}
+                {item.id === 'solicitudes' && pendingRequests > 0 ? (
+                  <span className="nav-count">{pendingRequests}</span>
                 ) : null}
                 {item.id === 'pedidos' && activeOrders > 0 ? (
                   <span className="nav-count">{activeOrders}</span>
@@ -122,7 +128,8 @@ export default function Layout({ route, onNavigate, onNewQuote, children }) {
                 <span className="mobile-nav-icon">
                   <Icon size={21} strokeWidth={active ? 2.2 : 1.8} aria-hidden="true" />
                   {(item.id === 'pedidos' && activeOrders > 0) ||
-                  (item.id === 'cotizaciones' && pendingQuotes > 0) ? (
+                  (item.id === 'cotizaciones' && pendingQuotes > 0) ||
+                  (item.id === 'solicitudes' && pendingRequests > 0) ? (
                     <span className="nav-dot" />
                   ) : null}
                 </span>

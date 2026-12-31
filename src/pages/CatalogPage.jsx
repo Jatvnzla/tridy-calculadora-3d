@@ -15,7 +15,7 @@ import { formatMoney, getPrinterHourlyRates } from '../js/calculator.js';
 
 const FILAMENT_TYPES = ['PLA', 'PLA+', 'PETG', 'ABS', 'ASA', 'TPU', 'PLA-CF', 'PETG-CF', 'PA', 'PC', 'Resina'];
 
-const EMPTY_FILAMENT = { id: '', name: '', type: 'PLA', color: '#10B981', pricePerKg: 22, spoolGrams: 1000 };
+const EMPTY_FILAMENT = { id: '', name: '', type: 'PLA', color: '#10B981', pricePerKg: 22, spoolGrams: 1000, publicVisible: true };
 const EMPTY_PRINTER = { id: '', name: '', watts: 150, price: 450, lifeHours: 3500, maintenancePerHour: 0.08 };
 
 function num(v, fallback = 0) {
@@ -45,7 +45,7 @@ export default function CatalogPage() {
 
   function openFilament(item = null) {
     setFormError('');
-    setFilamentModal({ open: true, form: item ? { ...item } : { ...EMPTY_FILAMENT, color: '#10B981' } });
+    setFilamentModal({ open: true, form: item ? { ...EMPTY_FILAMENT, ...item, publicVisible: item.publicVisible !== false } : { ...EMPTY_FILAMENT, color: '#10B981' } });
   }
 
   function openPrinter(item = null) {
@@ -190,7 +190,8 @@ export default function CatalogPage() {
                   />
                   <div className="catalog-card-copy">
                     <h3>{sp.name}</h3>
-                    <Badge tone="neutral">{sp.type}</Badge>
+                    <Badge tone="neutral">{sp.type}</Badge>{' '}
+                    <Badge tone={sp.publicVisible === false ? 'muted' : 'green'}>{sp.publicVisible === false ? 'Oculto al cliente' : 'Visible en portal'}</Badge>
                   </div>
                   <div className="catalog-card-actions">
                     <IconButton label={`Editar ${sp.name}`} onClick={() => openFilament(sp)}>
@@ -367,6 +368,18 @@ export default function CatalogPage() {
                 onChange={(e) => setFilamentModal((prev) => ({ ...prev, form: { ...prev.form, spoolGrams: e.target.value } }))}
               />
               <span className="input-suffix">g</span>
+            </span>
+          </label>
+          <label className="field form-span-2 checkbox-field" htmlFor="sp-public">
+            <input
+              id="sp-public"
+              type="checkbox"
+              checked={filamentForm.publicVisible !== false}
+              onChange={(e) => setFilamentModal((prev) => ({ ...prev, form: { ...prev.form, publicVisible: e.target.checked } }))}
+            />
+            <span>
+              <strong>Visible en el portal de clientes</strong>
+              <small>El cliente verá nombre, tipo y color. Nunca el precio interno del filamento.</small>
             </span>
           </label>
         </form>
