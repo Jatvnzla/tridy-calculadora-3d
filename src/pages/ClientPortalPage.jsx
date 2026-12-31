@@ -20,12 +20,14 @@ import {
 } from 'lucide-react';
 import ClientShell from '../components/ClientShell.jsx';
 import ModelThumb from '../components/ModelThumb.jsx';
+import PortalLiveEstimate from '../components/PortalLiveEstimate.jsx';
 import { Button, IconButton } from '../components/ui.jsx';
 import { formatDuration, formatMoney, formatVes } from '../js/calculator.js';
 import { copyToClipboard, safeExternalUrl, whatsappPhone } from '../lib/browser.js';
 import {
   analyzeModelLink,
   createPublicQuoteRequestMulti,
+  estimatePublicQuoteRequestMulti,
   fetchPortalConfig,
 } from '../lib/publicPortal.js';
 import {
@@ -89,6 +91,33 @@ function clearStoredContact() {
 function modelCoverUrl(model) {
   if (!model) return '';
   return safeExternalUrl(selectedProfile(model)?.cover || model.coverUrl || '');
+}
+
+function ModelEstimate({ estimate, model, updating }) {
+  const item = estimate?.items?.find((entry) => entry.model_url === model.url);
+  if (!item && !updating) return null;
+  return (
+    <div className={`client-model-estimate${updating ? ' is-updating' : ''}`}>
+      <span className="client-model-estimate-label">
+        <Sparkles size={14} aria-hidden="true" />
+        {updating ? 'Actualizando estimado…' : 'Estimado del modelo'}
+      </span>
+      {item ? (
+        <>
+          <strong>{formatMoney(item.estimated_total, estimate.currency)}</strong>
+          {Number(item.quantity) > 1 ? (
+            <small>
+              {formatMoney(item.estimated_unit_price, estimate.currency)} c/u × {item.quantity}
+            </small>
+          ) : null}
+        </>
+      ) : (
+        <span className="client-model-estimate-wait">
+          <RefreshCw size={13} className="spin" aria-hidden="true" /> Calculando…
+        </span>
+      )}
+    </div>
+  );
 }
 
 function contactErrorMessage(contact) {
@@ -333,6 +362,10 @@ export default function ClientPortalPage() {
   const [result, setResult] = useState(null);
   const [copied, setCopied] = useState(false);
   const [contactReturnStep, setContactReturnStep] = useState(null);
+  const [liveEstimate, setLiveEstimate] = useState(null);
+  const [liveEstimateStatus, setLiveEstimateStatus] = useState('idle');
+  const [liveEstimateError, setLiveEstimateError] = useState('');
+  const [liveEstimateAttempt, setLiveEstimateAttempt] = useState(0);
 
   const materials = useMemo(() => config?.materials || [], [config]);
   const businessName = config?.business?.name || 'TRiDY';
@@ -384,6 +417,34 @@ export default function ClientPortalPage() {
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [step, result]);
+
+  useEffect(() => {
+    if (!models.length) {
+      setLiveEstimate(null);
+      setLiveEstimateStatus('idle');
+      setLiveEstimateError('');
+      return undefined;
+    }
+    let cancelled = false;
+    setLiveEstimateStatus('loading');
+    setLiveEstimateError('');
+    const timer = setTimeout(async () => {
+      try {
+        const data = await estimatePublicQuoteRequestMulti({ items: buildPublicItems(models) });
+        if (cancelled) return;
+        setLiveEstimate(data);
+        setLiveEstimateStatus('ready');
+      } catch (err) {
+        if (cancelled) return;
+        setLiveEstimateError(err?.message || 'No se pudo actualizar el estimado en vivo.');
+        setLiveEstimateStatus('error');
+      }
+    }, 350);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [models, liveEstimateAttempt]);
 
   function changeContact(field, value) {
     setContact((prev) => ({ ...prev, [field]: value }));
@@ -815,7 +876,10 @@ export default function ClientPortalPage() {
               <div className="client-step-intro">
                 <span className="client-step-kicker">Paso 2 de 4</span>
                 <h2>Modelos y cantidad</h2>
-                <p>Agrega uno o varios modelos. Puedes ajustar la cantidad de cada uno.</p>
+                <p>
+                  Agrega uno o varios modelos. El estimado se recalcula en vivo al cambiar el perfil, la cantidad o los
+                  materiales.
+                </p>
               </div>
 
               <form className="client-model-add" onSubmit={handleAddModel}>
@@ -960,11 +1024,27 @@ export default function ClientPortalPage() {
                             </div>
                           </div>
                         </div>
+                        <ModelEstimate
+                          estimate={liveEstimate}
+                          model={model}
+                          updating={liveEstimateStatus === 'loading'}
+                        />
                       </article>
                     );
                   })}
                 </div>
               )}
+
+              {models.length > 0 ? (
+                <PortalLiveEstimate
+                  estimate={liveEstimate}
+                  status={liveEstimateStatus}
+                  error={liveEstimateError}
+                  showVes={config?.showVes !== false}
+                  vesLabel={config?.vesLabel || 'Bs.'}
+                  onRetry={() => setLiveEstimateAttempt((value) => value + 1)}
+                />
+              ) : null}
 
               <div className="client-wizard-actions">
                 <Button type="button" variant="ghost" icon={ArrowLeft} onClick={handleGoBack}>
@@ -990,7 +1070,7 @@ export default function ClientPortalPage() {
                 <h2>Materiales y colores</h2>
                 <p>
                   Elige el filamento de cada color. Si quieres más de un color en un modelo, agrégalo y el reparto de
-                  gramos se ajusta solo.
+                  gramos se ajusta solo. El estimado cambia con cada material que elijas.
                 </p>
               </div>
 
@@ -1034,6 +1114,11 @@ export default function ClientPortalPage() {
                           onRemoveColor={(lineIndex) => handleRemoveColor(model.id, lineIndex)}
                           onColorMaterial={(lineIndex, filamentId) => handleColorMaterial(model.id, lineIndex, filamentId)}
                         />
+                        <ModelEstimate
+                          estimate={liveEstimate}
+                          model={model}
+                          updating={liveEstimateStatus === 'loading'}
+                        />
                       </article>
                     );
                   })}
@@ -1041,6 +1126,16 @@ export default function ClientPortalPage() {
               )}
 
               <FormError message={error} />
+              {models.length > 0 ? (
+                <PortalLiveEstimate
+                  estimate={liveEstimate}
+                  status={liveEstimateStatus}
+                  error={liveEstimateError}
+                  showVes={config?.showVes !== false}
+                  vesLabel={config?.vesLabel || 'Bs.'}
+                  onRetry={() => setLiveEstimateAttempt((value) => value + 1)}
+                />
+              ) : null}
               <div className="client-wizard-actions">
                 <Button type="button" variant="ghost" icon={ArrowLeft} onClick={handleGoBack}>
                   Atrás
@@ -1063,7 +1158,10 @@ export default function ClientPortalPage() {
               <div className="client-step-intro">
                 <span className="client-step-kicker">Paso 4 de 4</span>
                 <h2>Revisa tu solicitud</h2>
-                <p>Comprueba los modelos, cantidades y colores. El precio se calcula en el servidor del taller.</p>
+                <p>
+                  Comprueba los modelos, cantidades y colores. El estimado ya refleja tus opciones y lo validamos en el
+                  servidor al confirmar.
+                </p>
               </div>
 
               <div className="client-review-contact">
@@ -1124,14 +1222,27 @@ export default function ClientPortalPage() {
                       {formatDuration(selectedProfile(model)?.seconds || 0)} ·{' '}
                       {linesGramsTotal(model.lines).toFixed(1)} g/u
                     </div>
+                    <ModelEstimate
+                      estimate={liveEstimate}
+                      model={model}
+                      updating={liveEstimateStatus === 'loading'}
+                    />
                   </article>
                 ))}
               </div>
 
+              <PortalLiveEstimate
+                estimate={liveEstimate}
+                status={liveEstimateStatus}
+                error={liveEstimateError}
+                showVes={config?.showVes !== false}
+                vesLabel={config?.vesLabel || 'Bs.'}
+                onRetry={() => setLiveEstimateAttempt((value) => value + 1)}
+              />
               <FormError message={error} />
               <p className="client-review-note">
-                Al calcular el estimado se crea una solicitud pendiente de revisión. No pagas nada en línea y el precio
-                final se acuerda con el responsable de ventas.
+                Al confirmar se crea una solicitud pendiente de revisión. No pagas nada en línea y el precio final se
+                acuerda con el responsable de ventas.
               </p>
               <div className="client-wizard-actions">
                 <Button type="button" variant="ghost" icon={ArrowLeft} onClick={handleGoBack} disabled={submitting}>
@@ -1145,7 +1256,7 @@ export default function ClientPortalPage() {
                   loading={submitting}
                   onClick={handleSubmit}
                 >
-                  {submitting ? 'Calculando tu estimado…' : 'Calcular mi precio estimado'}
+                  {submitting ? 'Enviando tu solicitud…' : 'Confirmar mi solicitud'}
                 </Button>
               </div>
             </>

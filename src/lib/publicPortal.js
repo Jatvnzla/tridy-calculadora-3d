@@ -45,6 +45,22 @@ export async function createPublicQuoteRequestMulti(payload) {
   return data;
 }
 
+export async function estimatePublicQuoteRequestMulti(payload) {
+  const { data, error } = await supabase.rpc('estimate_public_quote_request_multi', {
+    p_items: payload.items,
+  });
+  if (error) {
+    const missingFunction =
+      error.code === 'PGRST202' || /could not find the function/i.test(error.message || '');
+    throw new Error(
+      missingFunction
+        ? 'El estimado en vivo no está disponible por ahora. Puedes continuar; el precio se confirmará al enviar.'
+        : error.message || 'No se pudo calcular el estimado en vivo.'
+    );
+  }
+  return data;
+}
+
 export async function fetchPublicRequest(token) {
   const { data, error } = await supabase.rpc('get_public_quote_request', { p_token: token });
   if (error) throw new Error(error.message || 'No se pudo consultar la solicitud.');

@@ -4,7 +4,7 @@ Aplicación para gestionar el taller de impresión 3D: cotizaciones, pedidos, pr
 
 > **Flujo interno:** Nueva cotización → agregar productos (enlace, `.3mf` o texto) → revisar precio → guardar → enviar por WhatsApp → el cliente aprueba → se crea el pedido → seguimiento y cobro.
 >
-> **Flujo público:** el cliente abre `/cliente` → completa sus datos → agrega uno o varios modelos y cantidades → elige material y colores → revisa el resumen → ve un precio base estimado → recibe una referencia única y un enlace privado de seguimiento → envía el resumen por WhatsApp.
+> **Flujo público:** el cliente abre `/cliente` → completa sus datos → agrega uno o varios modelos y cantidades → elige material y colores → ve el estimado actualizarse en vivo en cada paso → revisa el resumen → confirma la solicitud → recibe una referencia única y un enlace privado de seguimiento → envía el resumen por WhatsApp.
 
 ## Qué incluye
 
@@ -14,16 +14,17 @@ Aplicación para gestionar el taller de impresión 3D: cotizaciones, pedidos, pr
   1. **Tus datos**: nombre y WhatsApp. Se recuerdan en el navegador (almacenamiento local) para próximas visitas y se pueden olvidar desde el mismo paso.
   2. **Modelos y cantidad**: se pueden agregar hasta **10 modelos distintos**, cada uno con su enlace, perfil de impresión, gramos, tiempo y cantidad.
   3. **Materiales y colores**: el cliente elige el filamento de cada línea de color (hasta 8 colores por modelo). Si el perfil trae varios colores se cargan sus líneas; si es de un solo color, se puede agregar otro color igualmente.
-  4. **Resumen**: revisa los modelos, cantidades y colores antes de calcular.
+  4. **Resumen**: revisa los modelos, cantidades y colores antes de confirmar.
+- El **estimado se muestra desde el paso de Modelos** y se recalcula automáticamente al cambiar el perfil, la cantidad, el material o los colores. Los pasos 2, 3 y 4 muestran el precio de cada modelo y el total agrupado, sin esperar al final.
 - Al agregar o quitar colores, los gramos del modelo se reparten automáticamente entre los colores elegidos y se mantiene el total de gramos del perfil. El equipo puede afinar ese reparto al revisar la solicitud.
 - El cliente elige **filamento/material** de la lista que el taller haya marcado como visible. El portal no elige empaques, post-procesos ni impresora.
 - Todos los modelos viajan en **una sola solicitud agrupada**, con una única referencia y un único estimado total.
 - Cada modelo conserva su **miniatura de portada** en Modelos, Materiales, Resumen, Resultado, Seguimiento y también en el panel interno de Solicitudes. Si no hay imagen o falla la carga, se muestra un icono de respaldo.
-- El **precio base estimado se calcula en el servidor** con `create_public_quote_request_multi`, el motor interno, la moneda/tasa activa y un **margen público oculto** (40% sobre venta por defecto, configurable).
+- El **estimado en vivo y el precio al confirmar** usan el mismo motor interno del servidor (`estimate_public_quote_request_multi` y `create_public_quote_request_multi`), la moneda/tasa activa y un **margen público oculto** (40% sobre venta por defecto, configurable). El estimado en vivo es de solo lectura y no crea solicitudes.
 - El cliente ve: modelos, cantidades, materiales/colores, estimado por modelo y total en la moneda activa, referencia en bolívares (si está activado), estado y aviso:
   > Precio base estimado. Puede subir o bajar según la revisión del modelo y el acuerdo con el responsable de ventas.
 - **Nunca ve** costos internos, luz, mano de obra, margen, ganancia, impresora, notas privadas ni configuración interna.
-- Al calcular el estimado se guarda una solicitud **pendiente** con referencia `REF-0001` y un **token privado** que da acceso al seguimiento.
+- Al confirmar la solicitud se guarda una solicitud **pendiente** con referencia `REF-0001` y un **token privado** que da acceso al seguimiento.
 - El resumen de WhatsApp se abre con nombre, cada modelo y su enlace, cantidad, colores con sus gramos, subtotales, estimado total, aviso y referencia.
 - **Seguimiento privado** en `/cliente/estado/<token>`: muestra pendiente, aceptada o rechazada, el motivo de rechazo si existe, todos los modelos con sus colores y cantidades, el estimado total y un botón para escribir por WhatsApp. Sin pagos en línea.
 - El portal solo muestra filamentos marcados como **Visible en portal cliente**. Los ocultos siguen disponibles para el uso interno.
@@ -148,6 +149,7 @@ supabase/
   migrations/20261231000000_config_currency_portal.sql moneda/tasa congelada, opciones y portal
   migrations/20261231010000_portal_multi_model.sql     varios modelos y colores por solicitud
   migrations/20261231020000_portal_cover_urls.sql      portada de cada modelo para miniaturas
+  migrations/20261231030000_portal_live_estimate.sql   estimado en vivo con el mismo motor de precios
   seed_members.sql                                    plantilla de correos autorizados
 public/_redirects             URLs limpias /cliente en Cloudflare Pages
 tests/                        pruebas unitarias
@@ -162,8 +164,9 @@ tests/                        pruebas unitarias
    - [`supabase/migrations/20261231000000_config_currency_portal.sql`](supabase/migrations/20261231000000_config_currency_portal.sql)
    - [`supabase/migrations/20261231010000_portal_multi_model.sql`](supabase/migrations/20261231010000_portal_multi_model.sql)
    - [`supabase/migrations/20261231020000_portal_cover_urls.sql`](supabase/migrations/20261231020000_portal_cover_urls.sql)
+   - [`supabase/migrations/20261231030000_portal_live_estimate.sql`](supabase/migrations/20261231030000_portal_live_estimate.sql)
 
-   Si el proyecto ya tiene las cuatro primeras, ejecuta solo la quinta. Todas son idempotentes: la tercera crea las columnas de moneda/tasa, las opciones de empaque/post-proceso, la visibilidad pública de filamentos, las solicitudes y las funciones base del portal; la cuarta agrega la lista segura de modelos/colores por solicitud y la función `create_public_quote_request_multi`; la quinta agrega la portada del modelo a cada elemento para las miniaturas del portal y del seguimiento.
+   Si el proyecto ya tiene las cinco primeras, ejecuta solo la sexta. Todas son idempotentes: la tercera crea las columnas de moneda/tasa, las opciones de empaque/post-proceso, la visibilidad pública de filamentos, las solicitudes y las funciones base del portal; la cuarta agrega la lista segura de modelos/colores por solicitud y la función `create_public_quote_request_multi`; la quinta agrega la portada del modelo a cada elemento para las miniaturas del portal y del seguimiento; la sexta centraliza el cálculo en un motor interno compartido y añade `estimate_public_quote_request_multi` para mostrar el estimado en vivo sin crear la solicitud.
 3. Autoriza los correos del equipo con [`supabase/seed_members.sql`](supabase/seed_members.sql) (edítalo con los correos reales).
 4. En **Authentication → Users** crea las cuentas con **Auto Confirm User**. Recomendado: después de crear las cuentas, desactivar nuevos registros si no los necesitas.
 5. Copia `.env.example` a `.env.local`:
@@ -175,7 +178,7 @@ VITE_SUPABASE_ANON_KEY=tu-clave-publica-anon
 
 Usa solo la clave pública `anon/publishable`. **Nunca** la `service_role`/secret.
 
-> La migración `20261231000000` publica `public_portal_config`, `create_public_quote_request` y `get_public_quote_request`, y la tabla `public_quote_requests`. La migración `20261231010000` añade `items` a esa tabla y `create_public_quote_request_multi`; el asistente actual usa esa función. La migración `20261231020000` conserva `cover_url` dentro de cada modelo para mostrar las miniaturas en el resultado, el seguimiento y Solicitudes. Las solicitudes antiguas se leen con un único modelo y se muestran igual en el seguimiento y en el panel.
+> La migración `20261231000000` publica `public_portal_config`, `create_public_quote_request` y `get_public_quote_request`, y la tabla `public_quote_requests`. La migración `20261231010000` añade `items` a esa tabla y `create_public_quote_request_multi`; el asistente actual usa esa función. La migración `20261231020000` conserva `cover_url` dentro de cada modelo para mostrar las miniaturas en el resultado, el seguimiento y Solicitudes. La migración `20261231030000` comparte el motor de precios entre la creación y el estimado en vivo, sin exponer costos ni margen. Las solicitudes antiguas se leen con un único modelo y se muestran igual en el seguimiento y en el panel.
 
 ## Desarrollo y pruebas
 
